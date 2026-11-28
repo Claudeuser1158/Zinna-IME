@@ -51,6 +51,61 @@ class ImeSettings(context: Context) {
             bumpRevision()
         }
 
+    /** 変換候補を mozc の順番（学習・予測をまぜた順）のまま出すか。オフだと読みどおりの候補を先に出す。 */
+    var keepEngineOrder: Boolean
+        get() = prefs.getBoolean(KEY_ENGINE_ORDER, true)
+        set(value) = prefs.edit().putBoolean(KEY_ENGINE_ORDER, value).apply()
+
+    /** 変換候補を2行で出し、▼でひろげる。 */
+    var twoLineCandidates: Boolean
+        get() = prefs.getBoolean(KEY_TWO_LINE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TWO_LINE, value).apply()
+            bumpRevision()
+        }
+
+    /** 色のテーマ。[ColorPreset] の id。 */
+    var colorPreset: String
+        get() = prefs.getString(KEY_COLOR_PRESET, null) ?: "auto"
+        set(value) {
+            prefs.edit().putString(KEY_COLOR_PRESET, value).apply()
+            bumpRevision()
+        }
+
+    /** キーの形。"flat"（文字だけ）・"outline"（枠線）・"filled"（ボタン）。 */
+    var keyShape: String
+        get() = prefs.getString(KEY_KEY_SHAPE, null) ?: "flat"
+        set(value) {
+            prefs.edit().putString(KEY_KEY_SHAPE, value).apply()
+            bumpRevision()
+        }
+
+    /** ピン留めして保存したクリップボードの文章。 */
+    var pinnedClips: List<String>
+        get() = runCatching {
+            val array = org.json.JSONArray(prefs.getString(KEY_PINNED_CLIPS, "[]"))
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+        set(value) = prefs.edit().putString(KEY_PINNED_CLIPS, org.json.JSONArray(value).toString()).apply()
+
+    /** 呼び出すアプリ。1行に「名前 URL」。 */
+    var appLinksText: String
+        get() = prefs.getString(KEY_APP_LINKS, null) ?: DEFAULT_APP_LINKS
+        set(value) {
+            prefs.edit().putString(KEY_APP_LINKS, value).apply()
+            bumpRevision()
+        }
+
+    val appLinks: List<Pair<String, String>>
+        get() = appLinksText.lines().mapNotNull { line ->
+            val trimmed = line.trim()
+            val at = trimmed.indexOf("http")
+            if (at <= 0) return@mapNotNull null
+            val name = trimmed.substring(0, at).trim()
+            val url = trimmed.substring(at).trim()
+            if (name.isEmpty()) null else name to url
+        }
+
     /** キーボードの上に「文具箱の段」をいつも出すか。 */
     var stationeryBarVisible: Boolean
         get() = prefs.getBoolean(KEY_STATIONERY_BAR, true)
@@ -196,6 +251,19 @@ class ImeSettings(context: Context) {
         private const val KEY_SYMBOL_ALL_DIRECTIONS = "symbol_all_directions"
         private const val KEY_HAPTICS = "key_haptics"
         private const val KEY_STATIONERY_BAR = "stationery_bar_visible"
+        private const val KEY_ENGINE_ORDER = "keep_engine_order"
+        private const val KEY_TWO_LINE = "two_line_candidates"
+        private const val KEY_COLOR_PRESET = "color_preset"
+        private const val KEY_KEY_SHAPE = "key_shape"
+        private const val KEY_PINNED_CLIPS = "pinned_clips"
+        private const val KEY_APP_LINKS = "app_links"
+        const val DEFAULT_APP_LINKS = """ぺたっと帳 https://claude.ai/artifact/GhMEugQVzeFPoTyKNTkf8H
+ことのは文具箱 https://claude.ai/artifact/S8xrezkCDEetB1VJbeQWDQ
+返信おまかせ屋 https://claude.ai/artifact/VtJq25W4zHVPx5JCvCaGmE
+トーク預かり所 https://claude.ai/artifact/JU1e7t4SmvhX4GbWa6EH2k
+ぱっとメモ https://claude.ai/artifact/Q7xSy7rGVP7oAAW6ZVi5Rj
+けいさん帖 https://claude.ai/artifact/SSgvdHk3kciCeWQAfCWdM7
+わたしのアプリ棚 https://claude.ai/artifact/YLK6jV6Q4Vm4ue4ZgyVfZ1"""
         private const val KEY_PHRASES = "stationery_phrases"
         private const val KEY_SYMBOLS = "stationery_symbols"
         const val DEFAULT_PHRASES =

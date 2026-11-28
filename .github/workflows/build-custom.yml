@@ -108,7 +108,9 @@ jobs:
           echo "CUSTOM_KEYSTORE_PASSWORD=$(cat ~/.zinna-signing/password)" >> "$GITHUB_ENV"
 
       - name: APK をビルド
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :app:assembleDebug 2>&1 | tee build.log
 
       - name: APK を用意
         id: apk
@@ -125,3 +127,18 @@ jobs:
           body: スマホでは下の zinna-custom-${{ github.run_number }}.apk をタップしてダウンロード → インストールしてください。
           files: out/*.apk
           make_latest: true
+
+      # 失敗したときは、ログを ci-log ブランチに置いておく（スマホからでも中身を確認できるように）
+      - name: 失敗したときのログを保存
+        if: failure()
+        run: |
+          touch build.log
+          tail -n 400 build.log > /tmp/build-tail.log
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan ci-log
+          git rm -rf --cached . > /dev/null
+          cp /tmp/build-tail.log build.log
+          git add -f build.log
+          git commit -m "build ${GITHUB_RUN_NUMBER} failed" > /dev/null
+          git push -f origin ci-log

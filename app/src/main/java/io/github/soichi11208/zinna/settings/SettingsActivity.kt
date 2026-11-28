@@ -110,6 +110,12 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
 
         AppearanceCard()
 
+        LookCard()
+
+        CandidateCard()
+
+        AppLinksCard()
+
         TestInputField()
 
         Button(
@@ -510,6 +516,143 @@ private fun KeyboardCard() {
                 onValueChangeFinished = { settings.keyHeightScale = heightScale },
                 valueRange = ImeSettings.MIN_KEY_HEIGHT_SCALE..ImeSettings.MAX_KEY_HEIGHT_SCALE,
             )
+        }
+    }
+}
+
+/** スイッチ1行ぶん。 */
+@Composable
+private fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(body, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** 選ばれているものだけ塗りつぶしたボタンを、[perRow] 個ずつ並べる。 */
+@Composable
+private fun ChoiceRows(choices: List<Pair<String, String>>, selected: String, perRow: Int, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        choices.chunked(perRow).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { (id, label) ->
+                    if (id == selected) {
+                        Button(onClick = { onSelect(id) }, modifier = Modifier.weight(1f)) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { onSelect(id) }, modifier = Modifier.weight(1f)) { Text(label) }
+                    }
+                }
+                repeat(perRow - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** 色のテーマとキーの形。 */
+@Composable
+private fun LookCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var preset by remember { mutableStateOf(settings.colorPreset) }
+    var shape by remember { mutableStateOf(settings.keyShape) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("色とキーの形", style = MaterialTheme.typography.titleMedium)
+            Text("色のテーマ", style = MaterialTheme.typography.bodyLarge)
+            ChoiceRows(
+                listOf(io.github.soichi11208.zinna.theme.ColorPreset.AUTO to "おまかせ") +
+                    io.github.soichi11208.zinna.theme.ColorPreset.all.map { it.id to it.label },
+                preset, perRow = 3,
+            ) {
+                preset = it
+                settings.colorPreset = it
+            }
+            Text("「おまかせ」はスマホの壁紙に合わせた色です。背景画像は下の「外観」で選べます",
+                style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text("キーの形", style = MaterialTheme.typography.bodyLarge)
+            ChoiceRows(
+                listOf("flat" to "文字だけ", "outline" to "枠線", "filled" to "ボタン"),
+                shape, perRow = 3,
+            ) {
+                shape = it
+                settings.keyShape = it
+            }
+        }
+    }
+}
+
+/** 変換候補の出し方。 */
+@Composable
+private fun CandidateCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var twoLines by remember { mutableStateOf(settings.twoLineCandidates) }
+    var engineOrder by remember { mutableStateOf(settings.keepEngineOrder) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("変換候補", style = MaterialTheme.typography.titleMedium)
+            SwitchRow(
+                "候補を2行で出す",
+                "右端の▼で全部の候補をひろげます。オフにすると1行で横にスクロールします",
+                twoLines,
+            ) {
+                twoLines = it
+                settings.twoLineCandidates = it
+            }
+            HorizontalDivider()
+            SwitchRow(
+                "予測と学習を優先して並べる",
+                "よく選ぶ言葉や、続きの予測（おつ→お疲れ様です など）を先に出します。" +
+                    "オフにすると、打った読みどおりの候補を先に出します",
+                engineOrder,
+            ) {
+                engineOrder = it
+                settings.keepEngineOrder = it
+            }
+        }
+    }
+}
+
+/** 候補の段の「▦」から開くアプリの一覧。 */
+@Composable
+private fun AppLinksCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var text by remember { mutableStateOf(settings.appLinksText) }
+    var saved by remember { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("アプリの呼び出し", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "候補の段の「▦」から開くアプリです。1行に「名前 URL」の形で書きます（Claudeで作ったアプリのURLなど）",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it; saved = false },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                singleLine = false,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        settings.appLinksText = text
+                        saved = true
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (saved) "保存しました" else "保存") }
+                OutlinedButton(
+                    onClick = {
+                        text = ImeSettings.DEFAULT_APP_LINKS
+                        saved = false
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("最初の状態に戻す") }
+            }
         }
     }
 }

@@ -94,7 +94,7 @@ class ZinnaImeService : InputMethodService() {
     /** [ImeSettings.revision] the current input view was built from. */
     private var builtFromRevision = Int.MIN_VALUE
 
-    private val clipboard = ClipboardHistory()
+    private val clipboard = ClipboardHistory(limit = 40)
     private var clipboardManager: ClipboardManager? = null
     private enum class StripContent { IDLE_ACTIONS, CANDIDATES, CLIPBOARD }
     private var stripContent = StripContent.IDLE_ACTIONS
@@ -213,7 +213,7 @@ class ZinnaImeService : InputMethodService() {
             doOnAttach { ViewCompat.requestApplyInsets(it) }
         }
 
-        val candidates = CandidateStripView(this).apply {
+        val candidates = CandidateStripView(this, twoLines = settings.twoLineCandidates).apply {
             theme = this@ZinnaImeService.theme
             listener = CandidateStripView.OnCandidateSelectedListener(::onCandidateSelected)
             // Expanding covers the keyboard rather than squeezing it: a two-row keyboard is not
@@ -229,7 +229,8 @@ class ZinnaImeService : InputMethodService() {
                 }
             }
         }
-        val stripHeight = (theme.keyHeightDp * 0.8f * resources.displayMetrics.density).toInt()
+        val stripRows = if (settings.twoLineCandidates) 1.55f else 1f
+        val stripHeight = (theme.keyHeightDp * 0.8f * stripRows * resources.displayMetrics.density).toInt()
         collapsedStripHeight = stripHeight
 
         val keyboard = FlickKeyboardView(this).apply {
@@ -240,10 +241,7 @@ class ZinnaImeService : InputMethodService() {
             listener = FlickKeyboardView.OnKeyOutputListener(::onKeyOutput)
         }
 
-        root.addView(
-            candidates,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stripHeight),
-        )
+        // 文具箱の段 → 変換候補 → キーボード の順（候補はキーボードのすぐ上）
         val bar = StationeryBarView(
             context = this,
             theme = theme,
@@ -261,6 +259,10 @@ class ZinnaImeService : InputMethodService() {
         )
         stationeryBar = bar
         root.addView(
+            candidates,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stripHeight),
+        )
+        root.addView(
             keyboard,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -275,6 +277,12 @@ class ZinnaImeService : InputMethodService() {
             symbols = settings.stationerySymbols,
             phrases = settings.phrases,
             listener = toolListener,
+            clipHistory = {
+                clipboard.record(clipboardManager)
+                clipboard.items()
+            },
+            pinnedClips = { settings.pinnedClips },
+            apps = settings.appLinks,
         ).apply { visibility = View.GONE }
         root.addView(
             panel,
@@ -299,9 +307,16 @@ class ZinnaImeService : InputMethodService() {
     private fun resolveTheme(): KeyboardTheme {
         val base = repository.loadTheme(MaterialYouTheme.ID)
             ?: MaterialYouTheme.create(this, forceDark = settings.pureBlack)
-        val sized = base.copy(
+        val colored = io.github.soichi11208.zinna.theme.ColorPreset.find(settings.colorPreset)?.applyTo(base) ?: base
+        val shape = settings.keyShape
+        val sized = colored.copy(
             keyHeightDp = base.keyHeightDp * settings.keyHeightScale,
             hapticFeedback = settings.keyHaptics,
+            flatKeys = shape != "filled",
+            keyOutline = shape == "outline",
+            // 背景画像が透けるよう、ボタン型のキーは少しだけ透かす
+            keyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.keyColor, 0xD9),
+            modifierKeyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.modifierKeyColor, 0xD9),
         )
         return if (settings.pureBlack) sized.asPureBlack() else sized
     }
@@ -833,15 +848,14 @@ class ZinnaImeService : InputMethodService() {
         stripContent = StripContent.IDLE_ACTIONS
         val view = candidateView ?: return
         val actions = mutableListOf<CandidateStripView.Action>()
+        actions += CandidateStripView.Action("", R.drawable.ic_clipboard) { openToolPanel(ToolPanelView.Mode.CLIPBOARD) }
         actions += CandidateStripView.Action(EDIT_LABEL) { openToolPanel(ToolPanelView.Mode.EDIT) }
-        actions += CandidateStripView.Action(SETTINGS_LABEL) { openSettings() }
+        actions += CandidateStripView.Action(APPS_LABEL) { openToolPanel(ToolPanelView.Mode.APPS) }
         if (!settings.stationeryBarVisible) {
             actions += CandidateStripView.Action(STATIONERY_LABEL) { openToolPanel(ToolPanelView.Mode.SYMBOLS) }
         }
-        if (clipboard.items().isNotEmpty()) {
-            actions += CandidateStripView.Action(CLIPBOARD_LABEL, R.drawable.ic_clipboard) { showClipboard() }
-        }
-        actions += CandidateStripView.Action(UNDO_LABEL, R.drawable.ic_undo) { render(session.undo()) }
+        actions += CandidateStripView.Action("", R.drawable.ic_undo) { render(session.undo()) }
+        actions += CandidateStripView.Action(SETTINGS_LABEL) { openSettings() }
         view.setActions(actions)
     }
 
@@ -945,6 +959,28 @@ class ZinnaImeService : InputMethodService() {
         }
 
         override fun onToolClose() = closeToolPanel()
+
+        override fun onClipPin(text: String, pin: Boolean) {
+            val current = settings.pinnedClips.toMutableList()
+            current.remove(text)
+            if (pin) current.add(0, text)
+            settings.pinnedClips = current
+        }
+
+        override fun onClipClearHistory() = clipboard.clear()
+
+        override fun onOpenApp(url: String) {
+            if (isComposing) render(session.submit())
+            closeToolPanel()
+            requestHideSelf(0)
+            val uri = android.net.Uri.parse(url)
+            val view = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            // 作ったアプリは Chrome で使っているので、Chrome があれば Chrome で開く
+            val chrome = android.content.Intent(view).setPackage("com.android.chrome")
+            runCatching { startActivity(chrome) }.recoverCatching { startActivity(view) }
+                .onFailure { Log.w(TAG, "could not open $url", it) }
+        }
     }
 
     /** コピーのあとは選択を解いて、カーソルを選択の終わりに置く。 */
@@ -972,9 +1008,10 @@ class ZinnaImeService : InputMethodService() {
         private const val CLIPBOARD_LABEL = "クリップボード"
         private const val UNDO_LABEL = "元に戻す"
         private const val BACK_LABEL = "✕"
-        private const val STATIONERY_LABEL = "✎ 文具箱"
-        private const val EDIT_LABEL = "⇔ 編集"
-        private const val SETTINGS_LABEL = "⚙ 設定"
+        private const val STATIONERY_LABEL = "✎"
+        private const val EDIT_LABEL = "⇔"
+        private const val SETTINGS_LABEL = "⚙"
+        private const val APPS_LABEL = "▦"
 
         /** How much of a clipping fits on a chip before it stops being readable. */
         private const val CLIP_LABEL_LIMIT = 24

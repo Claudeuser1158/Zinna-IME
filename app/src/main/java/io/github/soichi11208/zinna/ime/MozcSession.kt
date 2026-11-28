@@ -25,6 +25,7 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionComma
 class MozcSession(context: Context) {
 
     private val engine: MozcEngine? = MozcEngine.get(context)
+    private val settings = io.github.soichi11208.zinna.settings.ImeSettings(context)
 
     val isAvailable: Boolean get() = engine != null
 
@@ -271,9 +272,12 @@ class MozcSession(context: Context) {
             null
         }
 
-        val tiers = tiersById(reading)
-        val (candidates, focused) = byTier(raw, focusedId) { id ->
-            tiers[id] ?: CandidateTier.MOZC_EXACT
+        // 予測優先のときは、学習結果と予測をまぜた mozc の順番をそのまま使う
+        val (candidates, focused) = if (settings.keepEngineOrder) {
+            raw to (focusedId?.let { id -> raw.indexOfFirst { it.id == id } } ?: -1)
+        } else {
+            val tiers = tiersById(reading)
+            byTier(raw, focusedId) { id -> tiers[id] ?: CandidateTier.MOZC_EXACT }
         }
 
         return State(

@@ -37,6 +37,8 @@ data class KeyboardTheme(
      * which then uses [keyColor] and [modifierKeyColor].
      */
     val flatKeys: Boolean = true,
+    /** キーのまわりに細い枠線を描く。 */
+    val keyOutline: Boolean = false,
 ) {
     /**
      * True-black variant for OLED panels, where a black pixel is an unlit pixel.

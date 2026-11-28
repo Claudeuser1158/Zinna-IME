@@ -24,7 +24,11 @@ import io.github.soichi11208.zinna.theme.KeyboardTheme
  * latency on the hottest path in the app.
  */
 @SuppressLint("ViewConstructor")
-class CandidateStripView(context: Context) : FrameLayout(context) {
+class CandidateStripView(
+    context: Context,
+    /** 候補を2行で折り返して出し、右端の▼で全部をひろげる形にする。 */
+    private val twoLines: Boolean = false,
+) : FrameLayout(context) {
 
     fun interface OnCandidateSelectedListener {
         fun onCandidateSelected(candidate: MozcSession.Candidate)
@@ -49,6 +53,7 @@ class CandidateStripView(context: Context) : FrameLayout(context) {
             for (i in 0 until container.childCount) {
                 applyTheme(container.getChildAt(i) as TextView)
             }
+            toggle.setTextColor(value.candidateTextColor)
             invalidate()
         }
 
@@ -73,6 +78,13 @@ class CandidateStripView(context: Context) : FrameLayout(context) {
         set(value) {
             if (field == value) return
             field = value
+            toggle.text = if (value) "▲" else "▼"
+            if (twoLines) {
+                // 2行表示ではチップは最初から折り返しの箱にいるので、高さを変えるだけ
+                wrapped.scrollTo(0, 0)
+                expandedListener?.onExpandedChanged(value)
+                return
+            }
             oneLine.visibility = if (value) GONE else VISIBLE
             wrapped.visibility = if (value) VISIBLE else GONE
             // Chips live in exactly one of the two containers, so they move across on every toggle.
@@ -106,12 +118,40 @@ class CandidateStripView(context: Context) : FrameLayout(context) {
     }
 
     /** Whichever container is on screen; everything else here works through this. */
-    private val container: ViewGroup get() = if (expanded) grid else row
+    private val container: ViewGroup get() = if (expanded || twoLines) grid else row
+
+    private val toggleWidth = (44 * resources.displayMetrics.density).toInt()
+
+    /** 候補をひろげる／たたむボタン。候補があるときだけ出す。 */
+    private val toggle = TextView(context).apply {
+        text = "▼"
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        visibility = GONE
+        setOnClickListener { expanded = !expanded }
+    }
 
     init {
         // Transparent so the panel behind — colour or the user's background image — shows through.
-        addView(oneLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(wrapped, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        val contentParams = {
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+                marginEnd = toggleWidth
+            }
+        }
+        addView(oneLine, contentParams())
+        addView(wrapped, contentParams())
+        if (twoLines) {
+            oneLine.visibility = GONE
+            wrapped.visibility = VISIBLE
+        }
+        addView(toggle, LayoutParams(toggleWidth, LayoutParams.MATCH_PARENT, Gravity.END or Gravity.TOP).apply {
+            height = (40 * resources.displayMetrics.density).toInt()
+        })
+    }
+
+    private fun showToggle(show: Boolean) {
+        val v = if (show || expanded) VISIBLE else GONE
+        if (toggle.visibility != v) toggle.visibility = v
     }
 
     /**
@@ -157,6 +197,8 @@ class CandidateStripView(context: Context) : FrameLayout(context) {
             focusedChild = focusedIndex
         }
         oneLine.scrollTo(0, 0)
+        wrapped.scrollTo(0, 0)
+        showToggle(candidates.isNotEmpty())
     }
 
     /**
@@ -196,6 +238,8 @@ class CandidateStripView(context: Context) : FrameLayout(context) {
             focusedChild = -1
         }
         oneLine.scrollTo(0, 0)
+        wrapped.scrollTo(0, 0)
+        showToggle(false)
     }
 
     /**

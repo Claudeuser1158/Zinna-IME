@@ -33,6 +33,10 @@ class StationeryBarView(
 
     private var tab = Tab.SYMBOLS
 
+    /** 数字タブの英字を大文字にしているか。 */
+    private var upper = false
+    private var keepScroll = false
+
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
     private val gap = dp(2f)
@@ -64,14 +68,20 @@ class StationeryBarView(
                 LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { setMargins(gap, gap, gap, gap) },
             )
         }
-        rows.removeAllViews()
         val (top, bottom) = when (tab) {
             Tab.SYMBOLS -> symbols.take((symbols.size + 1) / 2) to symbols.drop((symbols.size + 1) / 2)
-            Tab.NUMBERS -> NUMBERS_TOP to NUMBERS_BOTTOM
+            Tab.NUMBERS -> NUMBERS_TOP to
+                (listOf(CASE_KEY) + LETTERS.map { if (upper) it.uppercase() else it } + NUMBER_MARKS)
             Tab.PHRASES -> phrases.filterIndexed { i, _ -> i % 2 == 0 } to phrases.filterIndexed { i, _ -> i % 2 == 1 }
         }
+        // 大文字・小文字を切り替えても、2段めのスクロール位置はそのままにする
+        val keepX = if (keepScroll) (rows.getChildAt(1) as? HorizontalScrollView)?.scrollX ?: 0 else 0
+        rows.removeAllViews()
         rows.addView(row(top), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        rows.addView(row(bottom), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val second = row(bottom)
+        rows.addView(second, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        if (keepX > 0) second.post { second.scrollTo(keepX, 0) }
+        keepScroll = false
     }
 
     private fun row(items: List<String>): HorizontalScrollView {
@@ -83,6 +93,17 @@ class StationeryBarView(
                 phrase -> 14f
                 tab == Tab.NUMBERS -> 19f
                 else -> 18f
+            }
+            if (s == CASE_KEY) {
+                line.addView(
+                    button(if (upper) "A→a" else "a→A", if (upper) accentFill else tabFill, 13f) {
+                        upper = !upper
+                        keepScroll = true
+                        rebuild()
+                    },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) },
+                )
+                continue
             }
             line.addView(
                 button(s, keyFill, size) { onText(s, if (pair) 1 else 0) },
@@ -120,8 +141,11 @@ class StationeryBarView(
 
     companion object {
         private const val OPENERS = "（「『【［〔〈《(\"[{"
-        private val NUMBERS_TOP = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-        private val NUMBERS_BOTTOM = listOf(".", ",", ":", "/", "-", "%", "円", "+", "×", "=", "()")
+        private val NUMBERS_TOP = listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
+        private const val CASE_KEY = "\u0000case"
+        private val LETTERS = ('a'..'z').map { it.toString() }
+        /** 英字のあとに続ける、数字と一緒によく使う記号。 */
+        private val NUMBER_MARKS = listOf("@", ".", ",", ":", "/", "-", "_", "%", "円", "+", "=", "()")
         /** 段の高さ（2段ぶん）。 */
         const val HEIGHT_DP = 92f
     }

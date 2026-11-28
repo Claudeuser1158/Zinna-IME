@@ -108,6 +108,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyPressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val modifierPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val guideBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val guideLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -128,6 +129,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         keyPaint.color = theme.keyColor
         keyPressedPaint.color = theme.keyPressedColor
         modifierPaint.color = theme.modifierKeyColor
+        outlinePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.labelColor, 0x66)
+        outlinePaint.strokeWidth = 1.2f * resources.displayMetrics.density
         labelPaint.color = theme.labelColor
         guideBackgroundPaint.color = theme.flickGuideColor
         guideLabelPaint.color = theme.flickGuideLabelColor
@@ -180,6 +183,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         return placed
     }
 
+    private val outlineRect = android.graphics.RectF()
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val radius = theme.keyCornerRadiusDp * resources.displayMetrics.density
@@ -194,6 +199,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                 else -> modifierPaint
             }
             if (paint != null) canvas.drawRoundRect(placed.bounds, radius, radius, paint)
+            if (theme.keyOutline) {
+                val inset = outlinePaint.strokeWidth / 2f
+                outlineRect.set(placed.bounds)
+                outlineRect.inset(inset, inset)
+                canvas.drawRoundRect(outlineRect, radius, radius, outlinePaint)
+            }
             val baseline = placed.bounds.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
             canvas.drawText(faceLabel(placed.spec), placed.bounds.centerX(), baseline, labelPaint)
         }
