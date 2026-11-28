@@ -100,6 +100,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         var direction: FlickDirection = FlickDirection.CENTER,
         /** Set for repeatable keys, which emit on press instead of on release. */
         var firedOnPress: Boolean = false,
+        /** スペースキーを横になぞってカーソルを動かしているところ。 */
+        var cursorDrag: Boolean = false,
+        var lastStepX: Float = downX,
     )
 
     private var placedKeys: List<PlacedKey> = emptyList()
@@ -166,16 +169,22 @@ class FlickKeyboardView @JvmOverloads constructor(
         val gap = theme.keyGapDp * resources.displayMetrics.density
         val placed = mutableListOf<PlacedKey>()
         var y = 0f
-        for (row in current.rows) {
-            val rowHeight = height * (row.weight / totalRowWeight)
+        val rowHeights = current.rows.map { height * (it.weight / totalRowWeight) }
+        for ((rowIndex, row) in current.rows.withIndex()) {
+            val rowHeight = rowHeights[rowIndex]
             val rowWeight = row.totalWeight
             var x = width * (row.padStart / rowWeight)
             for (key in row.keys) {
                 val keyWidth = width * (key.weight / rowWeight)
-                placed += PlacedKey(
-                    key,
-                    RectF(x + gap, y + gap, x + keyWidth - gap, y + rowHeight - gap),
-                )
+                if (!key.placeholder) {
+                    // 複数段にまたがるキーは、下の段の高さも足す
+                    var bottom = y + rowHeight
+                    for (extra in 1 until key.rowSpan) bottom += rowHeights.getOrElse(rowIndex + extra) { 0f }
+                    placed += PlacedKey(
+                        key,
+                        RectF(x + gap, y + gap, x + keyWidth - gap, bottom - gap),
+                    )
+                }
                 x += keyWidth
             }
             y += rowHeight
@@ -386,6 +395,26 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun onPointerMove(pointerId: Int, x: Float, y: Float) {
         val touch = activeTouches[pointerId] ?: return
+        // スペースキーを左右になぞると、カーソルが動く
+        if (touch.key.spec.center.action is KeyAction.Space && !touch.key.spec.hasFlicks) {
+            val step = CURSOR_STEP_DP * resources.displayMetrics.density
+            if (!touch.cursorDrag && kotlin.math.abs(x - touch.downX) > step) {
+                touch.cursorDrag = true
+                touch.firedOnPress = true // 指を離してもスペースは入れない
+                touch.lastStepX = touch.downX
+            }
+            if (touch.cursorDrag) {
+                while (x - touch.lastStepX >= step) {
+                    moveCursorBy(touch, 1)
+                    touch.lastStepX += step
+                }
+                while (touch.lastStepX - x >= step) {
+                    moveCursorBy(touch, -1)
+                    touch.lastStepX -= step
+                }
+                return
+            }
+        }
         val direction = resolveDirection(touch, x, y)
         if (direction != touch.direction) {
             touch.direction = direction
@@ -393,6 +422,14 @@ class FlickKeyboardView @JvmOverloads constructor(
             cancelRepeat()
             invalidate()
         }
+    }
+
+    private fun moveCursorBy(touch: Touch, delta: Int) {
+        listener?.onKeyOutput(
+            KeyOutput(if (delta > 0) "▶" else "◀", KeyAction.MoveCursor(delta)),
+            touch.key.spec,
+            FlickDirection.CENTER,
+        )
     }
 
     private fun onPointerUp(pointerId: Int) {
@@ -501,6 +538,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     companion object {
+        /** スペースをなぞったとき、この幅ごとにカーソルを1文字動かす。 */
+        private const val CURSOR_STEP_DP = 14f
         private const val DEFAULT_FLICK_THRESHOLD_DP = 24f
 
         /** Filled arrow while shift is armed for one letter, underlined arrow while it is locked. */

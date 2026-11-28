@@ -59,6 +59,10 @@ data class KeySpec(
     val repeatable: Boolean = false,
     /** Visual role, so themes can style modifiers differently from character keys. */
     val style: KeyStyle = KeyStyle.CHARACTER,
+    /** 下の段まで何段ぶん伸ばすか（大きい確定キー用）。伸ばした先の段には [placeholder] を置く。 */
+    val rowSpan: Int = 1,
+    /** 上の段のキーが伸びてくる場所の空き。描かず、押せない。 */
+    val placeholder: Boolean = false,
 ) {
     fun output(direction: FlickDirection): KeyOutput? = when (direction) {
         FlickDirection.CENTER -> center

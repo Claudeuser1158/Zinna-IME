@@ -43,6 +43,8 @@ class ToolPanelView(
     private val favoriteEmojis: () -> List<String> = { emptyList() },
     /** 日付の書式（[DATE_FORMATS] の番号）。 */
     private var dateFormat: Int = 0,
+    /** タスクメモ（本文と、済んだかどうか）。 */
+    private val memos: () -> List<Pair<String, Boolean>> = { emptyList() },
 ) : LinearLayout(context) {
 
     interface Listener {
@@ -59,11 +61,15 @@ class ToolPanelView(
         fun onOpenApp(url: String) {}
         fun onEmojiFavorite(emoji: String, add: Boolean) {}
         fun onDateFormatChanged(index: Int) {}
+        /** @return 追加できたか */
+        fun onMemoAdd(fromClipboard: Boolean): Boolean = false
+        fun onMemoToggle(index: Int) {}
+        fun onMemoDelete(index: Int) {}
     }
 
     enum class EditCommand { LEFT, RIGHT, UP, DOWN, LINE_START, LINE_END, SELECT_ALL, COPY, CUT, PASTE, BACKSPACE }
 
-    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE }
+    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO }
 
     var mode: Mode = Mode.SYMBOLS
         set(value) {
@@ -117,6 +123,7 @@ class ToolPanelView(
                 Mode.APPS -> buildApps()
                 Mode.EMOJI -> buildEmoji()
                 Mode.DATE -> buildDate()
+                Mode.MEMO -> buildMemo()
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
@@ -132,6 +139,7 @@ class ToolPanelView(
             Mode.CLIPBOARD -> "クリップボード"
             Mode.APPS -> "アプリを呼び出す"
             Mode.EMOJI -> "絵文字"
+            Mode.MEMO -> "タスクメモ"
             Mode.DATE -> null
             else -> null
         }
@@ -487,6 +495,62 @@ class ToolPanelView(
             3 -> "$m/$d"
             else -> "${y}年${m}月${d}日($w)"
         }
+    }
+
+    // ---- タスクメモ ----------------------------------------------------------------------------
+
+    private fun buildMemo(): View {
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        column.addView(row(listOf(
+            key("＋ 入力中の文を追加", accentFill, sizeSp = 13f) {
+                if (listener.onMemoAdd(fromClipboard = false)) rebuild()
+            } to 1f,
+            key("＋ コピーした文を追加", keyFill, sizeSp = 13f) {
+                if (listener.onMemoAdd(fromClipboard = true)) rebuild()
+            } to 1f,
+        )), LayoutParams(LayoutParams.MATCH_PARENT, dp(46f)))
+        val list = LinearLayout(context).apply { orientation = VERTICAL }
+        val items = memos()
+        if (items.isEmpty()) {
+            list.addView(hint("入力欄にやることを書いて「＋ 入力中の文を追加」を押すと、ここに残ります。" +
+                "（文を選んでいれば、選んだところだけ追加します）"))
+        }
+        // まだのものを上、済んだものを下に
+        val ordered = items.withIndex().sortedBy { it.value.second }
+        for ((index, memo) in ordered) {
+            val (text, done) = memo
+            val check = key(if (done) "☑" else "☐", keyFill, sizeSp = 20f) {
+                listener.onMemoToggle(index)
+                rebuild()
+            }
+            val body = TextView(context).apply {
+                this.text = text
+                setTextColor(theme.labelColor)
+                alpha = if (done) 0.45f else 1f
+                paintFlags = if (done) paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                    else paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10f), dp(8f), dp(8f), dp(8f))
+                background = keyBackground(keyFill)
+                // タップで入力欄に入れる
+                setOnClickListener { listener.onToolText(text, 0, close = true) }
+            }
+            val delete = key("✕", modifierFill, sizeSp = 14f) {
+                listener.onMemoDelete(index)
+                rebuild()
+            }
+            list.addView(LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                addView(check, LayoutParams(dp(44f), LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
+                addView(body, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(gap, gap, gap, gap) })
+                addView(delete, LayoutParams(dp(40f), LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
+            })
+        }
+        column.addView(ScrollView(context).apply { addView(list) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        return column
     }
 
     // ---- アプリ --------------------------------------------------------------------------------

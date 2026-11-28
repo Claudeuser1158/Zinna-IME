@@ -97,6 +97,30 @@ class ImeSettings(context: Context) {
             bumpRevision()
         }
 
+    /** タスクメモ。本文と、済んだかどうか。 */
+    var memos: List<Pair<String, Boolean>>
+        get() = runCatching {
+            val array = org.json.JSONArray(prefs.getString(KEY_MEMOS, "[]"))
+            (0 until array.length()).map {
+                val o = array.getJSONObject(it)
+                o.getString("t") to o.optBoolean("d", false)
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val array = org.json.JSONArray()
+            value.forEach { (t, d) -> array.put(org.json.JSONObject().put("t", t).put("d", d)) }
+            prefs.edit().putString(KEY_MEMOS, array.toString()).apply()
+        }
+
+    /** 「じぶんで」の色。背景・キー・文字・アクセントの順に #RRGGBB。 */
+    var customColors: List<String>
+        get() = (prefs.getString(KEY_CUSTOM_COLORS, null) ?: DEFAULT_CUSTOM_COLORS).split(',')
+            .takeIf { it.size == 4 } ?: DEFAULT_CUSTOM_COLORS.split(',')
+        set(value) {
+            prefs.edit().putString(KEY_CUSTOM_COLORS, value.joinToString(",")).apply()
+            bumpRevision()
+        }
+
     /** 日付パネルの書式の番号。 */
     var dateFormat: Int
         get() = prefs.getInt(KEY_DATE_FORMAT, 0)
@@ -273,6 +297,9 @@ class ImeSettings(context: Context) {
         private const val KEY_APP_LINKS = "app_links"
         private const val KEY_EMOJIS = "favorite_emojis"
         private const val KEY_DATE_FORMAT = "date_format"
+        private const val KEY_MEMOS = "memos"
+        private const val KEY_CUSTOM_COLORS = "custom_colors"
+        const val DEFAULT_CUSTOM_COLORS = "#E8F4EF,#FFFFFF,#2F4F44,#5FAF92"
         const val DEFAULT_EMOJIS = "😊 🥰 😆 🤣 😭 🥺 🙏 👍 👏 ✨ 🎉 💕 ❤️ ♡ 🙇‍♀️ 💦 ☕ 🌸"
         const val DEFAULT_APP_LINKS = """ぺたっと帳 https://claude.ai/artifact/GhMEugQVzeFPoTyKNTkf8H
 ことのは文具箱 https://claude.ai/artifact/S8xrezkCDEetB1VJbeQWDQ

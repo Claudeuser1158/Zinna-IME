@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -93,6 +97,8 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("zinna-IME", style = MaterialTheme.typography.headlineMedium)
+
+        ChangesCard()
 
         InfoCard(title = "変換エンジン", body = engineStatus)
         ZenzaiCard()
@@ -520,6 +526,43 @@ private fun KeyboardCard() {
     }
 }
 
+/** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
+private val CHANGES = listOf(
+    "かなキーの右下の確定（↵）が2段ぶんの大きさになった",
+    "スペースを左右になぞるとカーソルが動く（「◀ ▶」キーは、タップで◀・右にフリックで▶）",
+    "打っていないとき、候補の段にツール（📋📝📅⇔▦⇤⇥全コピー↶⚙）が出る",
+    "📝 タスクメモ：入力中の文やコピーした文をメモに追加、☐でチェック、タップで入力",
+    "📋 クリップボード・📝 メモ・😊 絵文字の一覧は、キーボード全体を使って広く出る",
+    "サブキーボードを上下になぞるとタブが切り替わる",
+    "英数タブの数字の段の右端に「/」",
+    "設定「色とキーの形」で「じぶんで」を選ぶと、背景・キー・文字・アクセントの色を選べる",
+)
+
+@Composable
+private fun ChangesCard() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(ImeSettings.NAME, Context.MODE_PRIVATE) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("今回の変更（試したらチェック）", style = MaterialTheme.typography.titleMedium)
+            CHANGES.forEach { item ->
+                val key = "checked_" + item.hashCode()
+                var checked by remember { mutableStateOf(prefs.getBoolean(key, false)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(
+                        checked = checked,
+                        onCheckedChange = {
+                            checked = it
+                            prefs.edit().putBoolean(key, it).apply()
+                        },
+                    )
+                    Text(item, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
 /** スイッチ1行ぶん。 */
 @Composable
 private fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -558,13 +601,15 @@ private fun LookCard() {
     val settings = remember { ImeSettings(context) }
     var preset by remember { mutableStateOf(settings.colorPreset) }
     var shape by remember { mutableStateOf(settings.keyShape) }
+    var custom by remember { mutableStateOf(settings.customColors) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("色とキーの形", style = MaterialTheme.typography.titleMedium)
             Text("色のテーマ", style = MaterialTheme.typography.bodyLarge)
             ChoiceRows(
                 listOf(io.github.soichi11208.zinna.theme.ColorPreset.AUTO to "おまかせ") +
-                    io.github.soichi11208.zinna.theme.ColorPreset.all.map { it.id to it.label },
+                    io.github.soichi11208.zinna.theme.ColorPreset.all.map { it.id to it.label } +
+                    listOf(io.github.soichi11208.zinna.theme.ColorPreset.CUSTOM to "じぶんで"),
                 preset, perRow = 3,
             ) {
                 preset = it
@@ -572,6 +617,14 @@ private fun LookCard() {
             }
             Text("「おまかせ」はスマホの壁紙に合わせた色です。背景画像は下の「外観」で選べます",
                 style = MaterialTheme.typography.bodySmall)
+            if (preset == io.github.soichi11208.zinna.theme.ColorPreset.CUSTOM) {
+                listOf("背景", "キー", "文字", "アクセント（選んだタブなど）").forEachIndexed { i, name ->
+                    ColorPickRow(name, custom[i]) { picked ->
+                        custom = custom.toMutableList().also { it[i] = picked }
+                        settings.customColors = custom
+                    }
+                }
+            }
             HorizontalDivider()
             Text("キーの形", style = MaterialTheme.typography.bodyLarge)
             ChoiceRows(
@@ -580,6 +633,56 @@ private fun LookCard() {
             ) {
                 shape = it
                 settings.keyShape = it
+            }
+        }
+    }
+}
+
+private val SWATCHES = listOf(
+    "#FFFFFF", "#F5F1EA", "#F3E9DF", "#FBEFF1", "#F8D7DF", "#E8F4EF", "#D9EEF7", "#EFEBF7",
+    "#FFF6D6", "#E7E9EC", "#C9CDD3", "#B08463", "#D9839A", "#5FAF92", "#6FA8DC", "#8E7BC0",
+    "#E6A23C", "#D9534F", "#5A4636", "#6B3B47", "#2F4F44", "#43385C", "#1E2340", "#1B1C1E",
+)
+
+/** 色見本をタップして選ぶか、#RRGGBB を直接書く。 */
+@Composable
+private fun ColorPickRow(name: String, current: String, onPick: (String) -> Unit) {
+    var text by remember(current) { mutableStateOf(current) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            OutlinedTextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    val ok = Regex("#[0-9A-Fa-f]{6}").matches(it.trim())
+                    if (ok) onPick(it.trim().uppercase())
+                },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        SWATCHES.chunked(8).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { hex ->
+                    val color = androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex))
+                    val selected = hex.equals(current, ignoreCase = true)
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .background(color, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                            .border(
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                            )
+                            .clickable {
+                                text = hex
+                                onPick(hex)
+                            },
+                    )
+                }
             }
         }
     }

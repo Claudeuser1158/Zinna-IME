@@ -73,6 +73,43 @@ class StationeryBarView(
         select(Tab.SYMBOLS)
     }
 
+    // ---- 上下になぞってタブを切り替える ------------------------------------------------------------
+    // 段は横にスクロールするので、切り替えは縦のなぞりにする（下へ＝次のタブ、上へ＝前のタブ）
+
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swiping = false
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.x
+                swipeDownY = ev.y
+                swiping = false
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - swipeDownX
+                val dy = ev.y - swipeDownY
+                if (!swiping && kotlin.math.abs(dy) > dp(SWIPE_DP) && kotlin.math.abs(dy) > 2 * kotlin.math.abs(dx)) {
+                    swiping = true
+                    val all = Tab.entries
+                    val next = (all.indexOf(tab) + (if (dy > 0) 1 else -1) + all.size) % all.size
+                    if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    select(all[next])
+                    return true
+                }
+            }
+        }
+        return swiping
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+            event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) swiping = false
+        return swiping
+    }
+
     private fun select(t: Tab) {
         val wasWide = isWide
         tab = t
@@ -145,7 +182,7 @@ class StationeryBarView(
     private fun alnum() {
         val letters = { s: String -> if (upper) s.uppercase() else s }
         val layout = listOf(
-            "0123456789".map { it.toString() },
+            "0123456789".map { it.toString() } + "/",
             "qwertyuiop".map { letters(it.toString()) },
             "asdfghjkl".map { letters(it.toString()) } + "-",
             listOf(SHIFT) + "zxcvbnm".map { letters(it.toString()) } + listOf(".", BACKSPACE),
@@ -196,6 +233,7 @@ class StationeryBarView(
         private const val SHIFT = "\u0000shift"
         private const val BACKSPACE = "\u0000bs"
         private const val MORE = "\u0000more"
+        private const val SWIPE_DP = 28f
         /** 段の高さ（2段ぶん）。 */
         const val HEIGHT_DP = 92f
     }

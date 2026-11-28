@@ -46,6 +46,23 @@ data class ColorPreset(
             ColorPreset("light", "ライト", "#E7E9EC", "#FDFDFD", "#C9CDD3", "#D3D7DD", "#1B1C1E", "#4C7DF0"),
         )
 
+        const val CUSTOM = "custom"
+
         fun find(id: String): ColorPreset? = all.firstOrNull { it.id == id }
+
+        /** 自分で選んだ4色から作る。押したとき・機能キーの色は、そこから混ぜて作る。 */
+        fun custom(colors: List<String>): ColorPreset? = runCatching {
+            val (bg, key, text, accent) = colors
+            val k = Color.parseColor(key)
+            val t = Color.parseColor(text)
+            val b = Color.parseColor(bg)
+            fun hex(c: Int) = String.format("#%06X", 0xFFFFFF and c)
+            ColorPreset(
+                CUSTOM, "じぶんで", bg, key,
+                pressed = hex(androidx.core.graphics.ColorUtils.blendARGB(k, t, 0.25f)),
+                modifier = hex(androidx.core.graphics.ColorUtils.blendARGB(k, b, 0.5f)),
+                text = text, accent = accent,
+            )
+        }.getOrNull()
     }
 }
