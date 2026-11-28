@@ -1,0 +1,105 @@
+# zinna カスタム版のAPKを作って、Releasesに置くワークフロー。
+# main に変更が入るたびに自動で動く。手動で動かすときは Actions → このワークフロー → Run workflow。
+name: カスタム版をビルド
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-custom
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - name: ディスクの空きを作る
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Android SDK と NDK を用意
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;${NDK_VERSION}" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      # 変換エンジン（mozc）の部分はいじっていないので、一度作ったら使い回す。
+      - name: 変換エンジンのキャッシュ
+        id: mozc-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            mozc/src/main/jniLibs
+            mozc/src/main/assets/mozc.data
+            mozc/src/main/proto/protocol
+          key: mozc-${{ hashFiles('patches/**', 'scripts/build_mozc.sh', 'scripts/fetch_dictionaries.sh', 'scripts/gen_system_dictionary.py', 'scripts/filter_katakana_english.py') }}
+
+      - name: bazel を用意
+        if: steps.mozc-cache.outputs.cache-hit != 'true'
+        uses: bazel-contrib/setup-bazel@0.15.0
+        with:
+          bazelisk-cache: true
+
+      - name: 変換エンジンをビルド（初回は1〜2時間かかります）
+        if: steps.mozc-cache.outputs.cache-hit != 'true'
+        run: |
+          ./scripts/fetch_dictionaries.sh
+          BAZEL="$(command -v bazelisk || command -v bazel)" ./scripts/build_mozc.sh
+
+      - name: 署名用の鍵を用意
+        env:
+          KEY_B64: ${{ secrets.CUSTOM_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > app/custom-debug.keystore
+          else
+            echo "::warning::CUSTOM_KEYSTORE_B64 が未設定です。毎回ちがう鍵になるので、更新のたびにアンインストールが必要です"
+          fi
+
+      - name: APK をビルド
+        env:
+          CUSTOM_KEYSTORE_PASSWORD: ${{ secrets.CUSTOM_KEYSTORE_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: APK を用意
+        id: apk
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "out/zinna-custom-${GITHUB_RUN_NUMBER}.apk"
+          ls -la out
+
+      - name: Releases に置く
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: custom-${{ github.run_number }}
+          name: zinna カスタム ${{ github.run_number }}
+          body: スマホでは下の zinna-custom-${{ github.run_number }}.apk をタップしてダウンロード → インストールしてください。
+          files: out/*.apk
+          make_latest: true

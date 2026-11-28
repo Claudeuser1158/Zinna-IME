@@ -106,6 +106,8 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
 
         KeyboardCard()
 
+        StationeryCard()
+
         AppearanceCard()
 
         TestInputField()
@@ -401,6 +403,7 @@ private fun KeyboardCard() {
     var guide by remember { mutableStateOf(settings.flickGuideStyle) }
     var symbolAllDirections by remember { mutableStateOf(settings.showAllDirectionsOnSymbolPlane) }
     var heightScale by remember { mutableStateOf(settings.keyHeightScale) }
+    var haptics by remember { mutableStateOf(settings.keyHaptics) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -478,6 +481,25 @@ private fun KeyboardCard() {
 
             HorizontalDivider()
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("タップ時の振動", style = MaterialTheme.typography.bodyLarge)
+                    Text("キーを押したときにブルッと震えます", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(
+                    checked = haptics,
+                    onCheckedChange = {
+                        haptics = it
+                        settings.keyHaptics = it
+                    },
+                )
+            }
+
+            HorizontalDivider()
+
             Text(
                 "キーボードの高さ  ${(heightScale * 100).toInt()}%",
                 style = MaterialTheme.typography.bodyLarge,
@@ -488,6 +510,61 @@ private fun KeyboardCard() {
                 onValueChangeFinished = { settings.keyHeightScale = heightScale },
                 valueRange = ImeSettings.MIN_KEY_HEIGHT_SCALE..ImeSettings.MAX_KEY_HEIGHT_SCALE,
             )
+        }
+    }
+}
+
+/**
+ * 文具箱（候補バーの「✎ 文具箱」）に出す定型文と記号の編集。
+ */
+@Composable
+private fun StationeryCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var phrases by remember { mutableStateOf(settings.phrases.joinToString("\n")) }
+    var symbols by remember { mutableStateOf(settings.stationerySymbols.joinToString(" ")) }
+    var saved by remember { mutableStateOf(false) }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("文具箱", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "候補バーの「✎ 文具箱」から、記号・数字・定型文をワンタップで入れられます",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("定型文（1行に1つ）", style = MaterialTheme.typography.bodyLarge)
+            OutlinedTextField(
+                value = phrases,
+                onValueChange = { phrases = it; saved = false },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                singleLine = false,
+            )
+            Text("記号（スペースで区切る。（）のような2文字のかっこは間にカーソルが入ります）",
+                style = MaterialTheme.typography.bodyLarge)
+            OutlinedTextField(
+                value = symbols,
+                onValueChange = { symbols = it; saved = false },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
+                singleLine = false,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        settings.phrases = phrases.split('\n')
+                        settings.stationerySymbols = symbols.split(' ', '\n')
+                        saved = true
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (saved) "保存しました" else "保存") }
+                OutlinedButton(
+                    onClick = {
+                        phrases = ImeSettings.DEFAULT_PHRASES
+                        symbols = ImeSettings.DEFAULT_SYMBOLS
+                        saved = false
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("最初の状態に戻す") }
+            }
         }
     }
 }

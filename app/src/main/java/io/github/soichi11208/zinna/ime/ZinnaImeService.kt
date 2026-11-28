@@ -33,6 +33,7 @@ import io.github.soichi11208.zinna.keyboard.KeySpec
 import io.github.soichi11208.zinna.keyboard.KeyboardLayout
 import io.github.soichi11208.zinna.keyboard.KeyboardPanelView
 import io.github.soichi11208.zinna.keyboard.LayoutRepository
+import io.github.soichi11208.zinna.keyboard.ToolPanelView
 import io.github.soichi11208.zinna.settings.ImeSettings
 import io.github.soichi11208.zinna.theme.KeyboardTheme
 import io.github.soichi11208.zinna.theme.MaterialYouTheme
@@ -77,6 +78,7 @@ class ZinnaImeService : InputMethodService() {
     }
 
     private var keyboardView: FlickKeyboardView? = null
+    private var toolPanel: ToolPanelView? = null
     private var candidateView: CandidateStripView? = null
     private var layout: KeyboardLayout? = null
     private var theme: KeyboardTheme = KeyboardTheme.Default
@@ -246,6 +248,20 @@ class ZinnaImeService : InputMethodService() {
             ),
         )
 
+        val panel = ToolPanelView(
+            context = this,
+            theme = theme,
+            haptics = settings.keyHaptics,
+            symbols = settings.stationerySymbols,
+            phrases = settings.phrases,
+            listener = toolListener,
+        ).apply { visibility = View.GONE }
+        root.addView(
+            panel,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0),
+        )
+        toolPanel = panel
+
         candidateView = candidates
         stripContent = StripContent.IDLE_ACTIONS
         keyboardView = keyboard
@@ -263,7 +279,10 @@ class ZinnaImeService : InputMethodService() {
     private fun resolveTheme(): KeyboardTheme {
         val base = repository.loadTheme(MaterialYouTheme.ID)
             ?: MaterialYouTheme.create(this, forceDark = settings.pureBlack)
-        val sized = base.copy(keyHeightDp = base.keyHeightDp * settings.keyHeightScale)
+        val sized = base.copy(
+            keyHeightDp = base.keyHeightDp * settings.keyHeightScale,
+            hapticFeedback = settings.keyHaptics,
+        )
         return if (settings.pureBlack) sized.asPureBlack() else sized
     }
 
@@ -286,6 +305,7 @@ class ZinnaImeService : InputMethodService() {
         isComposing = false
         // Also capture the current clip in case it changed while this service was not running.
         clipboard.record(clipboardManager)
+        closeToolPanel()
         showIdleActions()
     }
 
@@ -338,6 +358,7 @@ class ZinnaImeService : InputMethodService() {
         currentInputConnection?.finishComposingText()
         lastTableKey = null
         candidateView?.clear()
+        closeToolPanel()
         stripContent = StripContent.IDLE_ACTIONS
     }
 
@@ -792,6 +813,8 @@ class ZinnaImeService : InputMethodService() {
         stripContent = StripContent.IDLE_ACTIONS
         val view = candidateView ?: return
         val actions = mutableListOf<CandidateStripView.Action>()
+        actions += CandidateStripView.Action(STATIONERY_LABEL) { openToolPanel(ToolPanelView.Mode.SYMBOLS) }
+        actions += CandidateStripView.Action(EDIT_LABEL) { openToolPanel(ToolPanelView.Mode.EDIT) }
         if (clipboard.items().isNotEmpty()) {
             actions += CandidateStripView.Action(CLIPBOARD_LABEL, R.drawable.ic_clipboard) { showClipboard() }
         }
@@ -827,6 +850,84 @@ class ZinnaImeService : InputMethodService() {
         else flattened.take(CLIP_LABEL_LIMIT) + "…"
     }
 
+    // ---- 文具箱・編集パネル ----------------------------------------------------------------------
+
+    /** キーボードと入れ替えてパネルを出す。高さはキーボードと同じにする。 */
+    private fun openToolPanel(mode: ToolPanelView.Mode) {
+        val panel = toolPanel ?: return
+        val keyboard = keyboardView ?: return
+        if (isComposing) render(session.submit())
+        candidateView?.expanded = false
+        val height = keyboard.height.takeIf { it > 0 } ?: keyboard.measuredHeight
+        (panel.layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.height = if (height > 0) height else LinearLayout.LayoutParams.WRAP_CONTENT
+            panel.layoutParams = it
+        }
+        panel.mode = mode
+        keyboard.visibility = View.GONE
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun closeToolPanel() {
+        val panel = toolPanel ?: return
+        if (panel.visibility != View.VISIBLE) return
+        panel.visibility = View.GONE
+        keyboardView?.visibility = View.VISIBLE
+    }
+
+    private val toolListener = object : ToolPanelView.Listener {
+        override fun onToolText(text: String, cursorBack: Int, close: Boolean) {
+            if (isComposing) render(session.submit())
+            val ic = currentInputConnection ?: return
+            ic.commitText(text, 1)
+            repeat(cursorBack) { sendKey(ic, android.view.KeyEvent.KEYCODE_DPAD_LEFT, 0) }
+            if (close) closeToolPanel()
+        }
+
+        override fun onToolEdit(command: ToolPanelView.EditCommand, selecting: Boolean) {
+            if (command == ToolPanelView.EditCommand.BACKSPACE) {
+                handleBackspace()
+                return
+            }
+            if (isComposing) render(session.submit())
+            val ic = currentInputConnection ?: return
+            val shift = if (selecting) {
+                android.view.KeyEvent.META_SHIFT_ON or android.view.KeyEvent.META_SHIFT_LEFT_ON
+            } else 0
+            when (command) {
+                ToolPanelView.EditCommand.LEFT -> sendKey(ic, android.view.KeyEvent.KEYCODE_DPAD_LEFT, shift)
+                ToolPanelView.EditCommand.RIGHT -> sendKey(ic, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, shift)
+                ToolPanelView.EditCommand.UP -> sendKey(ic, android.view.KeyEvent.KEYCODE_DPAD_UP, shift)
+                ToolPanelView.EditCommand.DOWN -> sendKey(ic, android.view.KeyEvent.KEYCODE_DPAD_DOWN, shift)
+                ToolPanelView.EditCommand.LINE_START -> sendKey(ic, android.view.KeyEvent.KEYCODE_MOVE_HOME, shift)
+                ToolPanelView.EditCommand.LINE_END -> sendKey(ic, android.view.KeyEvent.KEYCODE_MOVE_END, shift)
+                ToolPanelView.EditCommand.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
+                ToolPanelView.EditCommand.COPY -> {
+                    ic.performContextMenuAction(android.R.id.copy)
+                    collapseSelection(ic)
+                }
+                ToolPanelView.EditCommand.CUT -> ic.performContextMenuAction(android.R.id.cut)
+                ToolPanelView.EditCommand.PASTE -> ic.performContextMenuAction(android.R.id.paste)
+                ToolPanelView.EditCommand.BACKSPACE -> Unit
+            }
+        }
+
+        override fun onToolClose() = closeToolPanel()
+    }
+
+    /** コピーのあとは選択を解いて、カーソルを選択の終わりに置く。 */
+    private fun collapseSelection(ic: InputConnection) {
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
+        val end = extracted.startOffset + maxOf(extracted.selectionStart, extracted.selectionEnd)
+        ic.setSelection(end, end)
+    }
+
+    private fun sendKey(ic: InputConnection, code: Int, meta: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        ic.sendKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, code, 0, meta))
+    }
+
     companion object {
         private const val TAG = "ZinnaImeService"
 
@@ -839,6 +940,8 @@ class ZinnaImeService : InputMethodService() {
         private const val CLIPBOARD_LABEL = "クリップボード"
         private const val UNDO_LABEL = "元に戻す"
         private const val BACK_LABEL = "✕"
+        private const val STATIONERY_LABEL = "✎ 文具箱"
+        private const val EDIT_LABEL = "⇔ 編集"
 
         /** How much of a clipping fits on a chip before it stops being readable. */
         private const val CLIP_LABEL_LIMIT = 24

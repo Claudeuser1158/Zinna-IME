@@ -43,6 +43,32 @@ class ImeSettings(context: Context) {
             bumpRevision()
         }
 
+    /** Vibrate on each key tap. Off by default in this build. */
+    var keyHaptics: Boolean
+        get() = prefs.getBoolean(KEY_HAPTICS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HAPTICS, value).apply()
+            bumpRevision()
+        }
+
+    /** 文具箱の定型文。1行に1つ。 */
+    var phrases: List<String>
+        get() = (prefs.getString(KEY_PHRASES, null) ?: DEFAULT_PHRASES)
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(value) {
+            prefs.edit().putString(KEY_PHRASES, value.joinToString("\n")).apply()
+            bumpRevision()
+        }
+
+    /** 文具箱の記号。空白区切り。 */
+    var stationerySymbols: List<String>
+        get() = (prefs.getString(KEY_SYMBOLS, null) ?: DEFAULT_SYMBOLS)
+            .split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(value) {
+            prefs.edit().putString(KEY_SYMBOLS, value.joinToString(" ")).apply()
+            bumpRevision()
+        }
+
     /** How strongly the background image shows through, 0f–1f. */
     var backgroundOpacity: Float
         get() = prefs.getFloat(KEY_BACKGROUND_OPACITY, DEFAULT_BACKGROUND_OPACITY)
@@ -160,6 +186,14 @@ class ImeSettings(context: Context) {
         private const val KEY_KEYBOARD_STYLE = "keyboard_style"
         private const val KEY_FLICK_GUIDE = "flick_guide_style"
         private const val KEY_SYMBOL_ALL_DIRECTIONS = "symbol_all_directions"
+        private const val KEY_HAPTICS = "key_haptics"
+        private const val KEY_PHRASES = "stationery_phrases"
+        private const val KEY_SYMBOLS = "stationery_symbols"
+        const val DEFAULT_PHRASES =
+            "お疲れ様です。\nよろしくお願いいたします。\nありがとうございます！\n素晴らしいです♡"
+        /** 対になるかっこは1つの記号として扱い、間にカーソルを置く。 */
+        const val DEFAULT_SYMBOLS =
+            "（） 「」 『』 【】 〜 ・ ① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ♡ ☆ ♪ ※ → … ー ！ ？ ： ／"
         const val DEFAULT_BACKGROUND_OPACITY = 0.45f
         const val DEFAULT_KEY_HEIGHT_SCALE = 1.06f
         const val MIN_KEY_HEIGHT_SCALE = 0.7f
