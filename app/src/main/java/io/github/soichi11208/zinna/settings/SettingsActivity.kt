@@ -666,6 +666,7 @@ private fun StationeryCard() {
     val settings = remember { ImeSettings(context) }
     var phrases by remember { mutableStateOf(settings.phrases.joinToString("\n")) }
     var symbols by remember { mutableStateOf(settings.stationerySymbols.joinToString(" ")) }
+    var emojis by remember { mutableStateOf(settings.favoriteEmojis.joinToString(" ")) }
     var saved by remember { mutableStateOf(false) }
     var barVisible by remember { mutableStateOf(settings.stationeryBarVisible) }
 
@@ -707,11 +708,20 @@ private fun StationeryCard() {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
                 singleLine = false,
             )
+            Text("よく使う絵文字（スペースで区切る。絵文字の一覧の「☆登録」からも足せます）",
+                style = MaterialTheme.typography.bodyLarge)
+            OutlinedTextField(
+                value = emojis,
+                onValueChange = { emojis = it; saved = false },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp),
+                singleLine = false,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         settings.phrases = phrases.split('\n')
                         settings.stationerySymbols = symbols.split(' ', '\n')
+                        settings.favoriteEmojis = emojis.split(' ', '\n')
                         saved = true
                     },
                     modifier = Modifier.weight(1f),
@@ -720,6 +730,7 @@ private fun StationeryCard() {
                     onClick = {
                         phrases = ImeSettings.DEFAULT_PHRASES
                         symbols = ImeSettings.DEFAULT_SYMBOLS
+                        emojis = ImeSettings.DEFAULT_EMOJIS
                         saved = false
                     },
                     modifier = Modifier.weight(1f),

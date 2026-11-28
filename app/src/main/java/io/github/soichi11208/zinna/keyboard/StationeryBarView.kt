@@ -15,9 +15,11 @@ import androidx.core.graphics.ColorUtils
 import io.github.soichi11208.zinna.theme.KeyboardTheme
 
 /**
- * キーボードのすぐ上にいつも出ている「文具箱の段」。ことのは文具箱の上の段と同じ考え方で、
- * 左のタブ（記号・数字・ことば）を切り替え、右の2段のボタンをタップすると入力欄に直接入る。
- * 段は横にスクロールできるので、記号がいくつあっても並べられる。
+ * キーボードの上にいつも出ている「サブキーボード」。左のタブ（記号・英数・定型・絵文字）を切り替え、
+ * 右のボタンをタップすると入力欄に直接入る。
+ *
+ * 記号・定型・絵文字は2段で、横にスクロールできる。英数は予測変換を使わないので、変換候補の段の
+ * 場所まで使って大きなキー（数字＋英字のQWERTY）を出す。その切り替えは [onWideChanged] で知らせる。
  */
 @SuppressLint("ViewConstructor")
 class StationeryBarView(
@@ -26,22 +28,31 @@ class StationeryBarView(
     private val haptics: Boolean,
     private val symbols: List<String>,
     private val phrases: List<String>,
+    private val emojis: List<String>,
     private val onText: (text: String, cursorBack: Int) -> Unit,
+    private val onBackspace: () -> Unit,
+    /** 絵文字タブの「＋」。絵文字の一覧を開く。 */
+    private val onMoreEmoji: () -> Unit,
 ) : LinearLayout(context) {
 
-    private enum class Tab(val title: String) { SYMBOLS("記号"), NUMBERS("数字"), PHRASES("ことば") }
+    private enum class Tab(val title: String) { SYMBOLS("記号"), ALNUM("英数"), PHRASES("定型"), EMOJI("😊") }
 
     private var tab = Tab.SYMBOLS
 
-    /** 数字タブの英字を大文字にしているか。 */
+    /** 英数タブ（大きく広がる）を出しているか。 */
+    val isWide: Boolean get() = tab == Tab.ALNUM
+
+    /** 英数タブに入る／出るときに呼ばれる。サービスが変換候補の段を隠して高さを譲る。 */
+    var onWideChanged: ((Boolean) -> Unit)? = null
+
     private var upper = false
-    private var keepScroll = false
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
     private val gap = dp(2f)
 
     private val keyFill = ColorUtils.setAlphaComponent(theme.labelColor, 0x1F)
+    private val modFill = ColorUtils.setAlphaComponent(theme.labelColor, 0x33)
     private val tabFill = ColorUtils.setAlphaComponent(theme.labelColor, 0x10)
     private val accentFill = theme.flickGuideColor
 
@@ -51,64 +62,74 @@ class StationeryBarView(
     init {
         orientation = HORIZONTAL
         setPadding(gap, gap, gap, gap)
-        addView(tabs, LayoutParams(dp(52f), LayoutParams.MATCH_PARENT))
+        addView(tabs, LayoutParams(dp(76f), LayoutParams.MATCH_PARENT))
         addView(rows, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         rebuild()
     }
 
-    private fun rebuild() {
-        tabs.removeAllViews()
-        for (t in Tab.entries) {
-            val selected = t == tab
-            tabs.addView(
-                button(t.title, if (selected) accentFill else tabFill, 12f, bold = selected) {
-                    tab = t
-                    rebuild()
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { setMargins(gap, gap, gap, gap) },
-            )
-        }
-        val (top, bottom) = when (tab) {
-            Tab.SYMBOLS -> symbols.take((symbols.size + 1) / 2) to symbols.drop((symbols.size + 1) / 2)
-            Tab.NUMBERS -> NUMBERS_TOP to
-                (listOf(CASE_KEY) + LETTERS.map { if (upper) it.uppercase() else it } + NUMBER_MARKS)
-            Tab.PHRASES -> phrases.filterIndexed { i, _ -> i % 2 == 0 } to phrases.filterIndexed { i, _ -> i % 2 == 1 }
-        }
-        // 大文字・小文字を切り替えても、2段めのスクロール位置はそのままにする
-        val keepX = if (keepScroll) (rows.getChildAt(1) as? HorizontalScrollView)?.scrollX ?: 0 else 0
-        rows.removeAllViews()
-        rows.addView(row(top), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        val second = row(bottom)
-        rows.addView(second, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        if (keepX > 0) second.post { second.scrollTo(keepX, 0) }
-        keepScroll = false
+    /** 記号タブに戻す。かなを打ち始めたとき、英数で隠れていた変換候補を出すために使う。 */
+    fun resetTab() {
+        if (tab == Tab.SYMBOLS) return
+        select(Tab.SYMBOLS)
     }
 
-    private fun row(items: List<String>): HorizontalScrollView {
-        val line = LinearLayout(context).apply { orientation = HORIZONTAL }
-        val phrase = tab == Tab.PHRASES
-        for (s in items) {
-            val pair = s.length == 2 && s[0] in OPENERS
-            val size = when {
-                phrase -> 14f
-                tab == Tab.NUMBERS -> 19f
-                else -> 18f
-            }
-            if (s == CASE_KEY) {
+    private fun select(t: Tab) {
+        val wasWide = isWide
+        tab = t
+        rebuild()
+        if (wasWide != isWide) onWideChanged?.invoke(isWide)
+    }
+
+    private fun rebuild() {
+        buildTabs()
+        rows.removeAllViews()
+        when (tab) {
+            Tab.SYMBOLS -> twoRows(symbols, 18f, fixedWidth = 40f)
+            Tab.PHRASES -> twoRows(phrases, 14f, fixedWidth = null)
+            Tab.EMOJI -> twoRows(emojis + MORE, 20f, fixedWidth = 40f)
+            Tab.ALNUM -> alnum()
+        }
+    }
+
+    /** タブは2×2に並べる。 */
+    private fun buildTabs() {
+        tabs.removeAllViews()
+        Tab.entries.chunked(2).forEach { pair ->
+            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+            pair.forEach { t ->
+                val selected = t == tab
                 line.addView(
-                    button(if (upper) "A→a" else "a→A", if (upper) accentFill else tabFill, 13f) {
-                        upper = !upper
-                        keepScroll = true
-                        rebuild()
+                    button(t.title, if (selected) accentFill else tabFill, if (t == Tab.EMOJI) 15f else 12f, bold = selected) {
+                        select(t)
                     },
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) },
+                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(gap, gap, gap, gap) },
                 )
-                continue
+            }
+            tabs.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    // ---- 2段・横スクロール（記号・定型・絵文字） ------------------------------------------------
+
+    private fun twoRows(items: List<String>, sizeSp: Float, fixedWidth: Float?) {
+        val half = (items.size + 1) / 2
+        rows.addView(scrollRow(items.take(half), sizeSp, fixedWidth), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        rows.addView(scrollRow(items.drop(half), sizeSp, fixedWidth), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    private fun scrollRow(items: List<String>, sizeSp: Float, fixedWidth: Float?): HorizontalScrollView {
+        val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+        for (s in items) {
+            val view = if (s == MORE) {
+                button("＋", modFill, 18f) { onMoreEmoji() }
+            } else {
+                val pair = s.length == 2 && s[0] in OPENERS
+                button(s, keyFill, sizeSp) { onText(s, if (pair) 1 else 0) }
             }
             line.addView(
-                button(s, keyFill, size) { onText(s, if (pair) 1 else 0) },
+                view,
                 LayoutParams(
-                    if (phrase) LayoutParams.WRAP_CONTENT else dp(if (tab == Tab.NUMBERS) 34f else 40f),
+                    if (fixedWidth == null) LayoutParams.WRAP_CONTENT else dp(fixedWidth),
                     LayoutParams.MATCH_PARENT,
                 ).apply { setMargins(gap, gap, gap, gap) },
             )
@@ -116,6 +137,37 @@ class StationeryBarView(
         return HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(line, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    // ---- 英数（広がる） --------------------------------------------------------------------------
+
+    private fun alnum() {
+        val letters = { s: String -> if (upper) s.uppercase() else s }
+        val layout = listOf(
+            "0123456789".map { it.toString() },
+            "qwertyuiop".map { letters(it.toString()) },
+            "asdfghjkl".map { letters(it.toString()) } + "-",
+            listOf(SHIFT) + "zxcvbnm".map { letters(it.toString()) } + listOf(".", BACKSPACE),
+            listOf("@", "/", ":", "_", "%", "円", ",", "()", "+", "="),
+        )
+        for (keys in layout) {
+            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (k in keys) {
+                val view = when (k) {
+                    SHIFT -> button(if (upper) "ABC" else "abc", if (upper) accentFill else modFill, 12f) {
+                        upper = !upper
+                        rebuild()
+                    }
+                    BACKSPACE -> button("⌫", modFill, 16f) { onBackspace() }
+                    else -> button(k, if (k[0].isLetterOrDigit()) keyFill else modFill, 17f) {
+                        onText(k, if (k == "()") 1 else 0)
+                    }
+                }
+                val weight = if (k == SHIFT || k == BACKSPACE) 1.5f else 1f
+                line.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply { setMargins(gap, gap, gap, gap) })
+            }
+            rows.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
     }
 
@@ -128,7 +180,7 @@ class StationeryBarView(
             gravity = Gravity.CENTER
             maxLines = 1
             includeFontPadding = false
-            setPadding(dp(8f), 0, dp(8f), 0)
+            setPadding(dp(6f), 0, dp(6f), 0)
             background = GradientDrawable().apply {
                 cornerRadius = 8f * density
                 setColor(fill)
@@ -141,11 +193,9 @@ class StationeryBarView(
 
     companion object {
         private const val OPENERS = "（「『【［〔〈《(\"[{"
-        private val NUMBERS_TOP = listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
-        private const val CASE_KEY = "\u0000case"
-        private val LETTERS = ('a'..'z').map { it.toString() }
-        /** 英字のあとに続ける、数字と一緒によく使う記号。 */
-        private val NUMBER_MARKS = listOf("@", ".", ",", ":", "/", "-", "_", "%", "円", "+", "=", "()")
+        private const val SHIFT = "\u0000shift"
+        private const val BACKSPACE = "\u0000bs"
+        private const val MORE = "\u0000more"
         /** 段の高さ（2段ぶん）。 */
         const val HEIGHT_DP = 92f
     }

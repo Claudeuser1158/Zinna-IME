@@ -241,22 +241,38 @@ class ZinnaImeService : InputMethodService() {
             listener = FlickKeyboardView.OnKeyOutputListener(::onKeyOutput)
         }
 
-        // 文具箱の段 → 変換候補 → キーボード の順（候補はキーボードのすぐ上）
+        // ツールの列 → サブキーボード → 変換候補 → キーボード の順（候補はキーボードのすぐ上）
+        root.addView(
+            buildToolbar(),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (TOOLBAR_HEIGHT_DP * resources.displayMetrics.density).toInt(),
+            ),
+        )
+        val barHeight = (StationeryBarView.HEIGHT_DP * resources.displayMetrics.density).toInt()
         val bar = StationeryBarView(
             context = this,
             theme = theme,
             haptics = settings.keyHaptics,
             symbols = settings.stationerySymbols,
             phrases = settings.phrases,
-        ) { text, cursorBack -> toolListener.onToolText(text, cursorBack, close = false) }
-        if (!settings.stationeryBarVisible) bar.visibility = View.GONE
-        root.addView(
-            bar,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (StationeryBarView.HEIGHT_DP * resources.displayMetrics.density).toInt(),
-            ),
+            emojis = settings.favoriteEmojis,
+            onText = { text, cursorBack -> toolListener.onToolText(text, cursorBack, close = false) },
+            onBackspace = { handleBackspace() },
+            onMoreEmoji = { openToolPanel(ToolPanelView.Mode.EMOJI) },
         )
+        // 英数タブのときは変換候補の段を隠して、その高さぶんサブキーボードを大きくする
+        bar.onWideChanged = { wide ->
+            if (wide && isComposing) render(session.submit())
+            candidates.expanded = false
+            candidates.visibility = if (wide) View.GONE else View.VISIBLE
+            (bar.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.height = if (wide) barHeight + collapsedStripHeight else barHeight
+                bar.layoutParams = it
+            }
+        }
+        if (!settings.stationeryBarVisible) bar.visibility = View.GONE
+        root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, barHeight))
         stationeryBar = bar
         root.addView(
             candidates,
@@ -283,6 +299,8 @@ class ZinnaImeService : InputMethodService() {
             },
             pinnedClips = { settings.pinnedClips },
             apps = settings.appLinks,
+            favoriteEmojis = { settings.favoriteEmojis },
+            dateFormat = settings.dateFormat,
         ).apply { visibility = View.GONE }
         root.addView(
             panel,
@@ -746,6 +764,8 @@ class ZinnaImeService : InputMethodService() {
             showIdleActions()
         } else {
             stripContent = StripContent.CANDIDATES
+            // 英数タブで候補の段を隠していたら、記号タブに戻して候補を見せる
+            if (stationeryBar?.isWide == true) stationeryBar?.resetTab()
             candidateView?.setCandidates(zenzaiBaseCandidates(state), state.focusedCandidateIndex)
         }
         requestZenzai(state)
@@ -847,16 +867,8 @@ class ZinnaImeService : InputMethodService() {
     private fun showIdleActions() {
         stripContent = StripContent.IDLE_ACTIONS
         val view = candidateView ?: return
-        val actions = mutableListOf<CandidateStripView.Action>()
-        actions += CandidateStripView.Action("", R.drawable.ic_clipboard) { openToolPanel(ToolPanelView.Mode.CLIPBOARD) }
-        actions += CandidateStripView.Action(EDIT_LABEL) { openToolPanel(ToolPanelView.Mode.EDIT) }
-        actions += CandidateStripView.Action(APPS_LABEL) { openToolPanel(ToolPanelView.Mode.APPS) }
-        if (!settings.stationeryBarVisible) {
-            actions += CandidateStripView.Action(STATIONERY_LABEL) { openToolPanel(ToolPanelView.Mode.SYMBOLS) }
-        }
-        actions += CandidateStripView.Action("", R.drawable.ic_undo) { render(session.undo()) }
-        actions += CandidateStripView.Action(SETTINGS_LABEL) { openSettings() }
-        view.setActions(actions)
+        // ボタン類は上のツールの列に移したので、候補の段は空けておく
+        view.setActions(emptyList())
     }
 
     /**
@@ -903,6 +915,82 @@ class ZinnaImeService : InputMethodService() {
         panel.mode = mode
         keyboard.visibility = View.GONE
         panel.visibility = View.VISIBLE
+    }
+
+    /**
+     * いちばん上の細いツールの列。サブキーボードと押し間違えないよう、キーの形にせず
+     * アイコンだけを並べ、下に区切り線を引く。
+     */
+    private fun buildToolbar(): View {
+        val density = resources.displayMetrics.density
+        val color = theme.labelColor
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        fun tool(label: String, sizeSp: Float = 17f, action: () -> Unit) {
+            val v = android.widget.TextView(this).apply {
+                text = label
+                setTextColor(color)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                gravity = android.view.Gravity.CENTER
+                isSingleLine = true
+                setOnClickListener {
+                    if (settings.keyHaptics) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    action()
+                }
+            }
+            row.addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (label.length > 2) 1.6f else 1f))
+        }
+        tool("📋", 16f) { openToolPanel(ToolPanelView.Mode.CLIPBOARD) }
+        tool("📅", 16f) { openToolPanel(ToolPanelView.Mode.DATE) }
+        tool("⇔") { openToolPanel(ToolPanelView.Mode.EDIT) }
+        tool("▦") { openToolPanel(ToolPanelView.Mode.APPS) }
+        tool("⇤") { jumpToEdge(start = true) }
+        tool("⇥") { jumpToEdge(start = false) }
+        tool("全コピー", 13f) { copyAll() }
+        tool("↶") { render(session.undo()) }
+        tool("⚙") { openSettings() }
+        val divider = View(this).apply {
+            setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x40))
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                bottomMargin = (4 * density).toInt()
+            })
+        }
+    }
+
+    /** 入力欄の先頭か末尾へカーソルを動かす。 */
+    private fun jumpToEdge(start: Boolean) {
+        if (isComposing) render(session.submit())
+        val ic = currentInputConnection ?: return
+        if (start) {
+            ic.setSelection(0, 0)
+            return
+        }
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+        if (extracted?.text != null) {
+            val end = extracted.startOffset + extracted.text.length
+            ic.setSelection(end, end)
+        } else {
+            val now = android.os.SystemClock.uptimeMillis()
+            val meta = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON
+            ic.sendKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MOVE_END, 0, meta))
+            ic.sendKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MOVE_END, 0, meta))
+        }
+    }
+
+    /** 入力欄の文章を全部コピーする。うっかり上書きしないよう、選択は解いて末尾に戻す。 */
+    private fun copyAll() {
+        if (isComposing) render(session.submit())
+        val ic = currentInputConnection ?: return
+        ic.performContextMenuAction(android.R.id.selectAll)
+        ic.performContextMenuAction(android.R.id.copy)
+        jumpToEdge(start = false)
+        android.widget.Toast.makeText(this, "全文をコピーしました", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun openSettings() {
@@ -969,6 +1057,17 @@ class ZinnaImeService : InputMethodService() {
 
         override fun onClipClearHistory() = clipboard.clear()
 
+        override fun onEmojiFavorite(emoji: String, add: Boolean) {
+            val current = settings.favoriteEmojis.toMutableList()
+            current.remove(emoji)
+            if (add) current.add(emoji)
+            settings.favoriteEmojis = current
+        }
+
+        override fun onDateFormatChanged(index: Int) {
+            settings.dateFormat = index
+        }
+
         override fun onOpenApp(url: String) {
             if (isComposing) render(session.submit())
             closeToolPanel()
@@ -1012,6 +1111,7 @@ class ZinnaImeService : InputMethodService() {
         private const val EDIT_LABEL = "⇔"
         private const val SETTINGS_LABEL = "⚙"
         private const val APPS_LABEL = "▦"
+        private const val TOOLBAR_HEIGHT_DP = 34f
 
         /** How much of a clipping fits on a chip before it stops being readable. */
         private const val CLIP_LABEL_LIMIT = 24

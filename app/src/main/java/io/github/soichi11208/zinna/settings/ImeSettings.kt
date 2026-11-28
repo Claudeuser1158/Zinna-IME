@@ -88,6 +88,20 @@ class ImeSettings(context: Context) {
         }.getOrDefault(emptyList())
         set(value) = prefs.edit().putString(KEY_PINNED_CLIPS, org.json.JSONArray(value).toString()).apply()
 
+    /** サブキーボードの😊に出す絵文字。 */
+    var favoriteEmojis: List<String>
+        get() = (prefs.getString(KEY_EMOJIS, null) ?: DEFAULT_EMOJIS)
+            .split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        set(value) {
+            prefs.edit().putString(KEY_EMOJIS, value.joinToString(" ")).apply()
+            bumpRevision()
+        }
+
+    /** 日付パネルの書式の番号。 */
+    var dateFormat: Int
+        get() = prefs.getInt(KEY_DATE_FORMAT, 0)
+        set(value) = prefs.edit().putInt(KEY_DATE_FORMAT, value).apply()
+
     /** 呼び出すアプリ。1行に「名前 URL」。 */
     var appLinksText: String
         get() = prefs.getString(KEY_APP_LINKS, null) ?: DEFAULT_APP_LINKS
@@ -257,6 +271,9 @@ class ImeSettings(context: Context) {
         private const val KEY_KEY_SHAPE = "key_shape"
         private const val KEY_PINNED_CLIPS = "pinned_clips"
         private const val KEY_APP_LINKS = "app_links"
+        private const val KEY_EMOJIS = "favorite_emojis"
+        private const val KEY_DATE_FORMAT = "date_format"
+        const val DEFAULT_EMOJIS = "😊 🥰 😆 🤣 😭 🥺 🙏 👍 👏 ✨ 🎉 💕 ❤️ ♡ 🙇‍♀️ 💦 ☕ 🌸"
         const val DEFAULT_APP_LINKS = """ぺたっと帳 https://claude.ai/artifact/GhMEugQVzeFPoTyKNTkf8H
 ことのは文具箱 https://claude.ai/artifact/S8xrezkCDEetB1VJbeQWDQ
 返信おまかせ屋 https://claude.ai/artifact/VtJq25W4zHVPx5JCvCaGmE
