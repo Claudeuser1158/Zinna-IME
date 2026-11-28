@@ -53,7 +53,7 @@ jobs:
       # 変換エンジン（mozc）の部分はいじっていないので、一度作ったら使い回す。
       - name: 変換エンジンのキャッシュ
         id: mozc-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             mozc/src/main/jniLibs
@@ -73,19 +73,41 @@ jobs:
           ./scripts/fetch_dictionaries.sh
           BAZEL="$(command -v bazelisk || command -v bazel)" ./scripts/build_mozc.sh
 
+      # 後の手順で失敗しても、時間のかかった変換エンジンはすぐ保存しておく
+      - name: 変換エンジンを保存
+        if: steps.mozc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            mozc/src/main/jniLibs
+            mozc/src/main/assets/mozc.data
+            mozc/src/main/proto/protocol
+          key: ${{ steps.mozc-cache.outputs.cache-primary-key }}
+
+      # 毎回同じ鍵で署名すると、アンインストールせずに上書き更新できる（学習データも残る）。
+      # 鍵は最初のビルドで自動で作り、GitHub のキャッシュに保管して使い回す。
+      - name: 署名用の鍵を取り出す
+        id: signing-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.zinna-signing
+          key: zinna-custom-signing-v1
+
       - name: 署名用の鍵を用意
-        env:
-          KEY_B64: ${{ secrets.CUSTOM_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KEY_B64" ]; then
-            echo "$KEY_B64" | base64 -d > app/custom-debug.keystore
-          else
-            echo "::warning::CUSTOM_KEYSTORE_B64 が未設定です。毎回ちがう鍵になるので、更新のたびにアンインストールが必要です"
+          mkdir -p ~/.zinna-signing
+          if [ ! -f ~/.zinna-signing/key.keystore ]; then
+            echo "::notice::署名用の鍵を新しく作ります"
+            head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24 > ~/.zinna-signing/password
+            keytool -genkeypair -keystore ~/.zinna-signing/key.keystore \
+              -storepass "$(cat ~/.zinna-signing/password)" -keypass "$(cat ~/.zinna-signing/password)" \
+              -alias custom -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=zinna custom" > /dev/null
           fi
+          cp ~/.zinna-signing/key.keystore app/custom-debug.keystore
+          echo "::add-mask::$(cat ~/.zinna-signing/password)"
+          echo "CUSTOM_KEYSTORE_PASSWORD=$(cat ~/.zinna-signing/password)" >> "$GITHUB_ENV"
 
       - name: APK をビルド
-        env:
-          CUSTOM_KEYSTORE_PASSWORD: ${{ secrets.CUSTOM_KEYSTORE_PASSWORD }}
         run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: APK を用意

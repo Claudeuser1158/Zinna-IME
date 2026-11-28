@@ -49,7 +49,7 @@ android {
 
     signingConfigs {
         // カスタム版は毎回同じ鍵で署名して、上書き更新（学習データを残したままの更新）ができるようにする。
-        // 鍵はリポジトリに置かず、GitHub の Secret から CI が書き出す。無ければ普通のデバッグ鍵になる。
+        // 鍵はリポジトリに置かず、CI がキャッシュから書き出す。無ければ普通のデバッグ鍵になる。
         val customKey = file("custom-debug.keystore")
         val customPassword = System.getenv("CUSTOM_KEYSTORE_PASSWORD")
         if (customKey.isFile && !customPassword.isNullOrEmpty()) {
