@@ -34,6 +34,7 @@ import io.github.soichi11208.zinna.keyboard.KeyboardLayout
 import io.github.soichi11208.zinna.keyboard.KeyboardPanelView
 import io.github.soichi11208.zinna.keyboard.LayoutRepository
 import io.github.soichi11208.zinna.keyboard.ToolPanelView
+import io.github.soichi11208.zinna.keyboard.StationeryBarView
 import io.github.soichi11208.zinna.settings.ImeSettings
 import io.github.soichi11208.zinna.theme.KeyboardTheme
 import io.github.soichi11208.zinna.theme.MaterialYouTheme
@@ -79,6 +80,7 @@ class ZinnaImeService : InputMethodService() {
 
     private var keyboardView: FlickKeyboardView? = null
     private var toolPanel: ToolPanelView? = null
+    private var stationeryBar: StationeryBarView? = null
     private var candidateView: CandidateStripView? = null
     private var layout: KeyboardLayout? = null
     private var theme: KeyboardTheme = KeyboardTheme.Default
@@ -218,6 +220,8 @@ class ZinnaImeService : InputMethodService() {
             // usable, and there is nothing to type while reading the list anyway.
             expandedListener = CandidateStripView.OnExpandedChangeListener { open ->
                 keyboardView?.visibility = if (open) View.GONE else View.VISIBLE
+                stationeryBar?.visibility =
+                    if (open || !settings.stationeryBarVisible) View.GONE else View.VISIBLE
                 (layoutParams as? LinearLayout.LayoutParams)?.let {
                     it.height =
                         if (open) LinearLayout.LayoutParams.MATCH_PARENT else collapsedStripHeight
@@ -240,6 +244,22 @@ class ZinnaImeService : InputMethodService() {
             candidates,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stripHeight),
         )
+        val bar = StationeryBarView(
+            context = this,
+            theme = theme,
+            haptics = settings.keyHaptics,
+            symbols = settings.stationerySymbols,
+            phrases = settings.phrases,
+        ) { text, cursorBack -> toolListener.onToolText(text, cursorBack, close = false) }
+        if (!settings.stationeryBarVisible) bar.visibility = View.GONE
+        root.addView(
+            bar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (StationeryBarView.HEIGHT_DP * resources.displayMetrics.density).toInt(),
+            ),
+        )
+        stationeryBar = bar
         root.addView(
             keyboard,
             LinearLayout.LayoutParams(
@@ -813,8 +833,11 @@ class ZinnaImeService : InputMethodService() {
         stripContent = StripContent.IDLE_ACTIONS
         val view = candidateView ?: return
         val actions = mutableListOf<CandidateStripView.Action>()
-        actions += CandidateStripView.Action(STATIONERY_LABEL) { openToolPanel(ToolPanelView.Mode.SYMBOLS) }
         actions += CandidateStripView.Action(EDIT_LABEL) { openToolPanel(ToolPanelView.Mode.EDIT) }
+        actions += CandidateStripView.Action(SETTINGS_LABEL) { openSettings() }
+        if (!settings.stationeryBarVisible) {
+            actions += CandidateStripView.Action(STATIONERY_LABEL) { openToolPanel(ToolPanelView.Mode.SYMBOLS) }
+        }
         if (clipboard.items().isNotEmpty()) {
             actions += CandidateStripView.Action(CLIPBOARD_LABEL, R.drawable.ic_clipboard) { showClipboard() }
         }
@@ -866,6 +889,15 @@ class ZinnaImeService : InputMethodService() {
         panel.mode = mode
         keyboard.visibility = View.GONE
         panel.visibility = View.VISIBLE
+    }
+
+    private fun openSettings() {
+        if (isComposing) render(session.submit())
+        requestHideSelf(0)
+        startActivity(
+            android.content.Intent(this, io.github.soichi11208.zinna.settings.SettingsActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     private fun closeToolPanel() {
@@ -942,6 +974,7 @@ class ZinnaImeService : InputMethodService() {
         private const val BACK_LABEL = "✕"
         private const val STATIONERY_LABEL = "✎ 文具箱"
         private const val EDIT_LABEL = "⇔ 編集"
+        private const val SETTINGS_LABEL = "⚙ 設定"
 
         /** How much of a clipping fits on a chip before it stops being readable. */
         private const val CLIP_LABEL_LIMIT = 24

@@ -51,6 +51,14 @@ class ImeSettings(context: Context) {
             bumpRevision()
         }
 
+    /** キーボードの上に「文具箱の段」をいつも出すか。 */
+    var stationeryBarVisible: Boolean
+        get() = prefs.getBoolean(KEY_STATIONERY_BAR, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_STATIONERY_BAR, value).apply()
+            bumpRevision()
+        }
+
     /** 文具箱の定型文。1行に1つ。 */
     var phrases: List<String>
         get() = (prefs.getString(KEY_PHRASES, null) ?: DEFAULT_PHRASES)
@@ -187,6 +195,7 @@ class ImeSettings(context: Context) {
         private const val KEY_FLICK_GUIDE = "flick_guide_style"
         private const val KEY_SYMBOL_ALL_DIRECTIONS = "symbol_all_directions"
         private const val KEY_HAPTICS = "key_haptics"
+        private const val KEY_STATIONERY_BAR = "stationery_bar_visible"
         private const val KEY_PHRASES = "stationery_phrases"
         private const val KEY_SYMBOLS = "stationery_symbols"
         const val DEFAULT_PHRASES =

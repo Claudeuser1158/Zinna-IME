@@ -524,14 +524,31 @@ private fun StationeryCard() {
     var phrases by remember { mutableStateOf(settings.phrases.joinToString("\n")) }
     var symbols by remember { mutableStateOf(settings.stationerySymbols.joinToString(" ")) }
     var saved by remember { mutableStateOf(false) }
+    var barVisible by remember { mutableStateOf(settings.stationeryBarVisible) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("文具箱", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "候補バーの「✎ 文具箱」から、記号・数字・定型文をワンタップで入れられます",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("文具箱の段をいつも出す", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "キーボードのすぐ上に、記号・数字・ことばの2段を出します。" +
+                            "オフにすると候補バーの「✎ 文具箱」から開きます",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = barVisible,
+                    onCheckedChange = {
+                        barVisible = it
+                        settings.stationeryBarVisible = it
+                    },
+                )
+            }
             Text("定型文（1行に1つ）", style = MaterialTheme.typography.bodyLarge)
             OutlinedTextField(
                 value = phrases,
