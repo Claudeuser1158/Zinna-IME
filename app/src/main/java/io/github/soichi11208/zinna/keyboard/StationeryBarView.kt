@@ -179,33 +179,57 @@ class StationeryBarView(
 
     // ---- 英数（広がる） --------------------------------------------------------------------------
 
+    // ケータイ配列のときの、同じキーの連打の状態
+    private var lastGroup: String? = null
+    private var lastTapAt = 0L
+    private var cycleIndex = 0
+
+    /**
+     * 英数：ことのは文具箱と同じ形。数字の段と、ケータイ配列（ABC・DEF…）の段。
+     * 同じキーを続けて押すと a→b→c と切り替わる（少し間をあけると次の文字になる）。
+     */
     private fun alnum() {
-        val letters = { s: String -> if (upper) s.uppercase() else s }
-        val layout = listOf(
-            "0123456789".map { it.toString() } + "/",
-            "qwertyuiop".map { letters(it.toString()) },
-            "asdfghjkl".map { letters(it.toString()) } + "-",
-            listOf(SHIFT) + "zxcvbnm".map { letters(it.toString()) } + listOf(".", BACKSPACE),
-            listOf("@", "/", ":", "_", "%", "円", ",", "()", "+", "="),
-        )
-        for (keys in layout) {
-            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
-            for (k in keys) {
-                val view = when (k) {
-                    SHIFT -> button(if (upper) "ABC" else "abc", if (upper) accentFill else modFill, 12f) {
-                        upper = !upper
-                        rebuild()
-                    }
-                    BACKSPACE -> button("⌫", modFill, 16f) { onBackspace() }
-                    else -> button(k, if (k[0].isLetterOrDigit()) keyFill else modFill, 17f) {
-                        onText(k, if (k == "()") 1 else 0)
-                    }
-                }
-                val weight = if (k == SHIFT || k == BACKSPACE) 1.5f else 1f
-                line.addView(view, LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply { setMargins(gap, gap, gap, gap) })
-            }
-            rows.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        val digits = "0123456789".map { it.toString() } + "/"
+        val groups = listOf("@.-_/:", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz")
+        val marks = listOf("@", ":", "_", "%", "円", ",", "()", "+", "=", "#")
+
+        fun line(build: LinearLayout.() -> Unit) {
+            val l = LinearLayout(context).apply { orientation = HORIZONTAL; build() }
+            rows.addView(l, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        fun LinearLayout.put(v: TextView, weight: Float = 1f) =
+            addView(v, LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply { setMargins(gap, gap, gap, gap) })
+
+        line { digits.forEach { d -> put(button(d, keyFill, 18f) { onText(d, 0) }) } }
+        line {
+            groups.forEach { g ->
+                val face = if (g.first().isLetter()) g.uppercase() else "@.-"
+                put(button(face, keyFill, if (g.length > 3) 13f else 15f) { multiTap(g) }, if (g.length > 3) 1.15f else 1f)
+            }
+            put(button(if (upper) "A/a" else "a/A", if (upper) accentFill else modFill, 13f) {
+                upper = !upper
+                lastGroup = null
+                rebuild()
+            })
+        }
+        line {
+            marks.forEach { m -> put(button(m, modFill, 15f) { onText(m, if (m == "()") 1 else 0) }) }
+            put(button("⌫", modFill, 16f) {
+                lastGroup = null
+                onBackspace()
+            }, 1.4f)
+        }
+    }
+
+    private fun multiTap(group: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val repeat = group == lastGroup && now - lastTapAt < MULTI_TAP_MS
+        cycleIndex = if (repeat) (cycleIndex + 1) % group.length else 0
+        if (repeat) onBackspace()
+        val c = group[cycleIndex].toString()
+        onText(if (upper) c.uppercase() else c, 0)
+        lastGroup = group
+        lastTapAt = now
     }
 
     private fun button(text: String, fill: Int, sizeSp: Float, bold: Boolean = false, onClick: () -> Unit) =
@@ -234,6 +258,7 @@ class StationeryBarView(
         private const val BACKSPACE = "\u0000bs"
         private const val MORE = "\u0000more"
         private const val SWIPE_DP = 28f
+        private const val MULTI_TAP_MS = 900L
         /** 段の高さ（2段ぶん）。 */
         const val HEIGHT_DP = 92f
     }
