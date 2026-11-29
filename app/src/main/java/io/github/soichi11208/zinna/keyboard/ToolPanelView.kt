@@ -141,7 +141,7 @@ class ToolPanelView(
             Mode.EDIT -> "テキスト編集"
             Mode.CLIPBOARD -> "クリップボード"
             Mode.APPS -> "アプリを呼び出す"
-            Mode.EMOJI -> "絵文字"
+            Mode.EMOJI -> "絵文字・記号"
             Mode.MEMO -> "タスクメモ"
             Mode.TIME -> if (pickedHour < 0) "時刻：何時？" else "時刻：${pickedHour}時 何分？"
             Mode.DATE -> null
@@ -459,7 +459,7 @@ class ToolPanelView(
             chunk.forEach { e ->
                 val fav = e in favorites
                 val fill = if (starMode && fav) accentFill else keyFill
-                row.addView(key(e, fill, sizeSp = 22f) {
+                row.addView(key(e, fill, sizeSp = if (e.length >= 2 && !Character.isSurrogate(e[0])) 15f else 22f) {
                     if (starMode) {
                         listener.onEmojiFavorite(e, !fav)
                         rebuild()
@@ -796,6 +796,14 @@ class ToolPanelView(
             "しるし" to "✨ 🎉 🎊 💯 ⭐ 🌟 💫 ✅ ☑️ ❌ ⭕ ❗ ❓ ‼️ ⁉️ ⚠️ 🔔 📌 📍 💡 🔥 💤 💢 💦 🎵 🎶 ➡️ ⬅️ ⬆️ ⬇️ 🆗 🆕",
             "もの" to "☕ 🍵 🍰 🍩 🍫 🍙 🍜 🍣 🍺 🍷 🎂 🎁 💐 🌸 🌷 🌹 🍀 🌙 ☀️ ☁️ ☔ ⛄ 🌈 📱 💻 📝 📅 ⏰ 🚃 🚗 🏠 🏢 🛍️ 💄 👗 👠 💍",
             "どうぶつ" to "🐶 🐱 🐰 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐥 🐧 🦊 🐹 🦄 🐳 🐟 🦋 🐝 🐢",
+            // ここから記号
+            "かっこ" to "（ ） 「 」 『 』 【 】 ［ ］ 〔 〕 〈 〉 《 》 ｛ ｝ ( ) [ ] \" '",
+            "句読点・線" to "、 。 ， ． ・ ： ； ！ ？ 〜 ー … ‥ ― ＝ ＿ ／ ＼ ｜ ※ 〃 々 〆",
+            "矢印" to "→ ← ↑ ↓ ⇒ ⇔ ↗ ↘ ↙ ↖ ⇧ ⇩ ➡ ⬅ ⬆ ⬇ ↩ ↪ 🔁 🔄",
+            "丸数字" to "① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ⑪ ⑫ ⑬ ⑭ ⑮ ⑯ ⑰ ⑱ ⑲ ⑳ ❶ ❷ ❸ ❹ ❺ Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ",
+            "図形" to "○ ● ◎ ◯ □ ■ △ ▲ ▽ ▼ ◇ ◆ ☆ ★ ♡ ♥ ♢ ♤ ♧ ✓ ✔ ✕ ✖ ◉ ▶ ◀",
+            "単位・お金" to "円 万円 歳 ¥ ＄ € £ ％ ‰ ℃ ° ㎝ ㎜ ㎏ ㎡ 〒 № ㈱ ㈲ ℡",
+            "数学" to "＋ − × ÷ ＝ ≠ ≒ ＜ ＞ ≦ ≧ ± ∞ √ ∴ ∵ π Σ",
         )
         private const val REPEAT_DELAY_MS = 400L
         private const val REPEAT_INTERVAL_MS = 60L

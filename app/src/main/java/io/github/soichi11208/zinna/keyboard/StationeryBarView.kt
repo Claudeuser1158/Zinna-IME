@@ -186,57 +186,66 @@ class StationeryBarView(
 
     // ---- 英数（広がる） --------------------------------------------------------------------------
 
-    // ケータイ配列のときの、同じキーの連打の状態
-    private var lastGroup: String? = null
-    private var lastTapAt = 0L
-    private var cycleIndex = 0
-
     /**
-     * 英数：ことのは文具箱と同じ形。数字の段と、ケータイ配列（ABC・DEF…）の段。
-     * 同じキーを続けて押すと a→b→c と切り替わる（少し間をあけると次の文字になる）。
+     * 英数：かなキーボードと同じフリック配置。左が英字（ABC・DEF…）、右がテンキー、端に「円・万円・歳・⌫」。
+     * 英字は、タップで1文字目、左・上・右にはらうと2〜4文字目（ABC なら a・b・c）。
      */
     private fun alnum() {
-        val digits = "0123456789".map { it.toString() } + "/"
-        val groups = listOf("@.-_/:", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz")
-        val marks = listOf("@", ":", "_", "%", "円", ",", "()", "+", "=", "#")
+        val pressed = ColorUtils.setAlphaComponent(theme.labelColor, 0x44)
+        fun cs(t: String) = if (upper) t.uppercase() else t
+        fun letters(chars: String, face: String) = MiniFlickKey(
+            context, center = cs(chars[0].toString()),
+            left = chars.getOrNull(1)?.let { cs(it.toString()) },
+            up = chars.getOrNull(2)?.let { cs(it.toString()) },
+            right = chars.getOrNull(3)?.let { cs(it.toString()) },
+            fill = keyFill, pressedFill = pressed, labelColor = theme.labelColor,
+            centerSp = 14f, face = if (upper) face.uppercase() else face, haptics = haptics,
+        ) { onText(it, 0) }
+        fun key(c: String, l: String? = null, u: String? = null, r: String? = null, d: String? = null, fill: Int = keyFill, sp: Float = 17f) =
+            MiniFlickKey(
+                context, center = c, left = l, up = u, right = r, down = d,
+                fill = fill, pressedFill = pressed, labelColor = theme.labelColor, centerSp = sp, haptics = haptics,
+            ) { out -> onText(out, if (out == "()") 1 else 0) }
+        fun action(label: String, fill: Int, onTap: () -> Unit) = MiniFlickKey(
+            context, center = label, fill = fill, pressedFill = pressed, labelColor = theme.labelColor,
+            centerSp = 13f, haptics = haptics,
+        ) { onTap() }
 
-        fun line(build: LinearLayout.() -> Unit) {
-            val l = LinearLayout(context).apply { orientation = HORIZONTAL; build() }
-            rows.addView(l, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        }
-        fun LinearLayout.put(v: TextView, weight: Float = 1f) =
-            addView(v, LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply { setMargins(gap, gap, gap, gap) })
-
-        line { digits.forEach { d -> put(button(d, keyFill, 18f) { onText(d, 0) }) } }
-        line {
-            groups.forEach { g ->
-                val face = if (g.first().isLetter()) g.uppercase() else "@.-"
-                put(button(face, keyFill, if (g.length > 3) 13f else 15f) { multiTap(g) }, if (g.length > 3) 1.15f else 1f)
+        val grid = listOf(
+            listOf(
+                key("@", "#", "/", "&", "_", fill = modFill, sp = 15f), letters("abc", "abc"), letters("def", "def"),
+                key("1"), key("2"), key("3"), key("円", fill = modFill, sp = 14f),
+            ),
+            listOf(
+                letters("ghi", "ghi"), letters("jkl", "jkl"), letters("mno", "mno"),
+                key("4"), key("5"), key("6"), key("万円", fill = modFill, sp = 13f),
+            ),
+            listOf(
+                letters("pqrs", "pqrs"), letters("tuv", "tuv"), letters("wxyz", "wxyz"),
+                key("7"), key("8"), key("9"), key("歳", fill = modFill, sp = 14f),
+            ),
+            listOf(
+                action(if (upper) "A→a" else "a→A", if (upper) accentFill else modFill) {
+                    upper = !upper
+                    rebuild()
+                },
+                key("()", "(", "'", ")", "\"", fill = modFill, sp = 14f),
+                key(".", ",", "?", "!", "-", fill = modFill),
+                key("%", "+", ":", "=", "×", fill = modFill, sp = 15f),
+                key("0", ",", "/", ".", "-"),
+                key("-", "~", "#", "/", "*", fill = modFill),
+                action("⌫", modFill) { onBackspace() },
+            ),
+        )
+        for (keys in grid) {
+            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+            keys.forEachIndexed { i, k ->
+                // 英字とテンキーのあいだを少しあける
+                val extra = if (i == 3 || i == 6) dp(4f) else 0
+                line.addView(k, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(gap + extra, gap, gap, gap) })
             }
-            put(button(if (upper) "A/a" else "a/A", if (upper) accentFill else modFill, 13f) {
-                upper = !upper
-                lastGroup = null
-                rebuild()
-            })
+            rows.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        line {
-            marks.forEach { m -> put(button(m, modFill, 15f) { onText(m, if (m == "()") 1 else 0) }) }
-            put(button("⌫", modFill, 16f) {
-                lastGroup = null
-                onBackspace()
-            }, 1.4f)
-        }
-    }
-
-    private fun multiTap(group: String) {
-        val now = android.os.SystemClock.uptimeMillis()
-        val repeat = group == lastGroup && now - lastTapAt < MULTI_TAP_MS
-        cycleIndex = if (repeat) (cycleIndex + 1) % group.length else 0
-        if (repeat) onBackspace()
-        val c = group[cycleIndex].toString()
-        onText(if (upper) c.uppercase() else c, 0)
-        lastGroup = group
-        lastTapAt = now
     }
 
     private fun button(
@@ -278,7 +287,6 @@ class StationeryBarView(
         private const val BACKSPACE = "\u0000bs"
         private const val MORE = "\u0000more"
         private const val SWIPE_DP = 28f
-        private const val MULTI_TAP_MS = 900L
         /** 段の高さ（2段ぶん）。 */
         const val HEIGHT_DP = 92f
     }

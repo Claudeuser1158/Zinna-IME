@@ -11,6 +11,8 @@ object ToolbarTools {
         Tool("scratch", "🗒", "下書き"),
         Tool("memo", "📝", "タスクメモ"),
         Tool("edit", "⇔", "テキスト編集（矢印・選択）"),
+        Tool("linestart", "行頭", "カーソルを行の頭へ"),
+        Tool("lineend", "行末", "カーソルを行の末尾へ"),
         Tool("home", "⇤", "入力欄の先頭へ"),
         Tool("end", "⇥", "入力欄の末尾へ"),
         Tool("copyall", "全コピー", "全部コピー"),
@@ -26,5 +28,5 @@ object ToolbarTools {
     fun find(id: String): Tool? = all.firstOrNull { it.id == id }
 
     /** 1段目と2段目。よく使うものを1段目に、たまに使うもの（日付・時刻など）は2段目の右に。 */
-    const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|home end copyall clearall emoji apps date time"
+    const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|linestart lineend home end copyall clearall apps date time"
 }

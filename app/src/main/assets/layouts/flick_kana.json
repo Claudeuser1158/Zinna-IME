@@ -7,15 +7,7 @@
       "keys": [
         {
           "weight": 1.0,
-          "label": "記号",
           "center": {
-            "label": "記号",
-            "action": {
-              "type": "layout",
-              "layoutId": "flick_kigou"
-            }
-          },
-          "up": {
             "label": "↶",
             "action": {
               "type": "undo"
@@ -316,7 +308,7 @@
       "keys": [
         {
           "weight": 1.0,
-          "label": "😊",
+          "label": "😊記号",
           "center": {
             "label": "😊",
             "action": {

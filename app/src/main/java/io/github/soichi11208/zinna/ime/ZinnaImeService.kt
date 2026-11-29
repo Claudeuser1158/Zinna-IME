@@ -969,6 +969,12 @@ class ZinnaImeService : InputMethodService() {
     private fun openToolPanel(mode: ToolPanelView.Mode) {
         val panel = toolPanel ?: return
         val keyboard = keyboardView ?: return
+        // 同じボタンをもう一度押したら、普通のキーボードに戻る
+        if (panel.visibility == View.VISIBLE && panel.mode == mode) {
+            closeToolPanel()
+            return
+        }
+        if (panel.visibility == View.VISIBLE) closeToolPanel()
         if (isComposing) render(session.submit())
         candidateView?.expanded = false
         var height = keyboard.height.takeIf { it > 0 } ?: keyboard.measuredHeight
@@ -1009,6 +1015,8 @@ class ZinnaImeService : InputMethodService() {
             "date" -> openToolPanel(ToolPanelView.Mode.DATE)
             "time" -> openToolPanel(ToolPanelView.Mode.TIME)
             "edit" -> openToolPanel(ToolPanelView.Mode.EDIT)
+            "linestart" -> moveLineEdge(start = true)
+            "lineend" -> moveLineEdge(start = false)
             "home" -> jumpToEdge(start = true)
             "end" -> jumpToEdge(start = false)
             "copyall" -> copyAll()
@@ -1054,6 +1062,29 @@ class ZinnaImeService : InputMethodService() {
             column.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         return column
+    }
+
+    /** 今いる行の頭か末尾へカーソルを動かす。 */
+    private fun moveLineEdge(start: Boolean) {
+        if (isComposing) render(session.submit())
+        val ic = currentInputConnection ?: return
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+        val text = extracted?.text?.toString()
+        if (text != null) {
+            val caret = (extracted.selectionEnd).coerceIn(0, text.length)
+            val pos = if (start) {
+                text.lastIndexOf('\n', caret - 1).let { if (it < 0) 0 else it + 1 }
+            } else {
+                text.indexOf('\n', caret).let { if (it < 0) text.length else it }
+            }
+            val abs = extracted.startOffset + pos
+            ic.setSelection(abs, abs)
+        } else {
+            val code = if (start) android.view.KeyEvent.KEYCODE_MOVE_HOME else android.view.KeyEvent.KEYCODE_MOVE_END
+            val now = android.os.SystemClock.uptimeMillis()
+            ic.sendKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0))
+            ic.sendKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, code, 0))
+        }
     }
 
     /** 入力欄の先頭か末尾へカーソルを動かす。 */
