@@ -27,6 +27,10 @@ class ClipboardHistory(private val limit: Int = LIMIT) {
 
     fun clear() = entries.clear()
 
+    fun remove(text: String) {
+        entries.remove(text)
+    }
+
     /**
      * Captures the current clip, if there is one worth keeping.
      *

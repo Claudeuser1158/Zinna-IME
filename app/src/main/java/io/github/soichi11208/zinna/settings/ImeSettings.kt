@@ -121,6 +121,11 @@ class ImeSettings(context: Context) {
             bumpRevision()
         }
 
+    /** キーボードの下書きメモの中身。 */
+    var scratchText: String
+        get() = prefs.getString(KEY_SCRATCH, null) ?: ""
+        set(value) = prefs.edit().putString(KEY_SCRATCH, value).apply()
+
     /** 日付パネルの書式の番号。 */
     var dateFormat: Int
         get() = prefs.getInt(KEY_DATE_FORMAT, 0)
@@ -298,6 +303,7 @@ class ImeSettings(context: Context) {
         private const val KEY_EMOJIS = "favorite_emojis"
         private const val KEY_DATE_FORMAT = "date_format"
         private const val KEY_MEMOS = "memos"
+        private const val KEY_SCRATCH = "scratch_text"
         private const val KEY_CUSTOM_COLORS = "custom_colors"
         const val DEFAULT_CUSTOM_COLORS = "#E8F4EF,#FFFFFF,#2F4F44,#5FAF92"
         const val DEFAULT_EMOJIS = "😊 🥰 😆 🤣 😭 🥺 🙏 👍 👏 ✨ 🎉 💕 ❤️ ♡ 🙇‍♀️ 💦 ☕ 🌸"
@@ -311,7 +317,7 @@ class ImeSettings(context: Context) {
         private const val KEY_PHRASES = "stationery_phrases"
         private const val KEY_SYMBOLS = "stationery_symbols"
         const val DEFAULT_PHRASES =
-            "お疲れ様です。\nよろしくお願いいたします。\nありがとうございます！\n素晴らしいです♡"
+            "おつかれ|お疲れ様です。\nよろしく|よろしくお願いいたします。\nありがとう|ありがとうございます！\nすばらしい|素晴らしいです♡"
         /** 対になるかっこは1つの記号として扱い、間にカーソルを置く。 */
         const val DEFAULT_SYMBOLS =
             "（） 「」 『』 【】 〜 ・ ① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ♡ ☆ ♪ ※ → … ー ！ ？ ： ／"

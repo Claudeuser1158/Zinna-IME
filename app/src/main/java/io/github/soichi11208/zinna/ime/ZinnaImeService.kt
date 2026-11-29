@@ -179,6 +179,7 @@ class ZinnaImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        scratchActive = false
         val loaded = repository.loadLayout(settings.keyboardStyle.defaultLayoutId)
             ?: repository.loadLayout(LayoutRepository.DEFAULT_LAYOUT_ID)
         if (loaded == null) Log.e(TAG, "default layout missing from assets")
@@ -270,6 +271,10 @@ class ZinnaImeService : InputMethodService() {
             }
         }
         if (!settings.stationeryBarVisible) bar.visibility = View.GONE
+        // 下書きメモはサブキーボードと同じ場所に、少し高めに出す
+        val scratch = buildScratchView().apply { visibility = View.GONE }
+        scratchView = scratch
+        root.addView(scratch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, barHeight + (24 * resources.displayMetrics.density).toInt()))
         root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, barHeight))
         stationeryBar = bar
         val toolbar = buildToolbar()
@@ -418,6 +423,13 @@ class ZinnaImeService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        // 別の入力欄に移ったら下書きは閉じる（中身は残しておく）
+        if (scratchActive) {
+            scratchActive = false
+            scratchView?.visibility = View.GONE
+            stationeryBar?.visibility = if (settings.stationeryBarVisible) View.VISIBLE else View.GONE
+            settings.scratchText = scratchBuffer.toString()
+        }
         super.onFinishInput()
         cancelZenzai()
         lastState = null
@@ -489,6 +501,14 @@ class ZinnaImeService : InputMethodService() {
             is KeyAction.ShowImePicker -> {
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                 imm.showInputMethodPicker()
+            }
+
+            is KeyAction.OpenTool -> when (action.name) {
+                "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
+                "clipboard" -> openToolPanel(ToolPanelView.Mode.CLIPBOARD)
+                "scratch" -> toggleScratch()
+                "alnum" -> stationeryBar?.showAlnum()
+                else -> Log.w(TAG, "unknown tool ${action.name}")
             }
         }
         // Anything that is not a character ends the run, so the key after it starts a new one.
@@ -625,6 +645,10 @@ class ZinnaImeService : InputMethodService() {
                 return
             }
             render(session.submit())
+            return
+        }
+        if (scratchActive) {
+            ic.commitText("\n", 1)
             return
         }
         val info = currentInputEditorInfo
@@ -774,7 +798,8 @@ class ZinnaImeService : InputMethodService() {
         isComposing = state.hasComposition
         lastState = state
 
-        if (state.candidates.isEmpty()) {
+        // 打ち終わったら（下線がなくなったら）予測は出さず、ツールの列に戻す
+        if (state.candidates.isEmpty() || !state.hasComposition) {
             candidateView?.expanded = false
             showIdleActions()
         } else {
@@ -971,16 +996,23 @@ class ZinnaImeService : InputMethodService() {
                     action()
                 }
             }
-            row.addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (label.length > 2) 1.6f else 1f))
+            // 数が多いので横にスクロールできる並びにする（1つ約44dp）
+            val w = ((if (label.length > 2) 64 else if (label.length == 2) 50 else 44) * density).toInt()
+            row.addView(v, LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.MATCH_PARENT))
         }
         tool("📋", 16f) { openToolPanel(ToolPanelView.Mode.CLIPBOARD) }
+        tool("コピー", 13f) { copySelection() }
+        tool("貼付", 13f) { pasteClipboard() }
+        tool("🗒", 16f) { toggleScratch() }
         tool("📝", 16f) { openToolPanel(ToolPanelView.Mode.MEMO) }
         tool("📅", 16f) { openToolPanel(ToolPanelView.Mode.DATE) }
+        tool("🕒", 16f) { openToolPanel(ToolPanelView.Mode.TIME) }
         tool("⇔") { openToolPanel(ToolPanelView.Mode.EDIT) }
-        tool("▦") { openToolPanel(ToolPanelView.Mode.APPS) }
         tool("⇤") { jumpToEdge(start = true) }
         tool("⇥") { jumpToEdge(start = false) }
         tool("全コピー", 13f) { copyAll() }
+        tool("全消し", 13f) { clearAll() }
+        tool("▦") { openToolPanel(ToolPanelView.Mode.APPS) }
         tool("↶") { render(session.undo()) }
         tool("⚙") { openSettings() }
         val divider = View(this).apply {
@@ -990,7 +1022,13 @@ class ZinnaImeService : InputMethodService() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)))
-            addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(android.widget.HorizontalScrollView(this@ZinnaImeService).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                ))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
     }
 
@@ -1022,6 +1060,248 @@ class ZinnaImeService : InputMethodService() {
         ic.performContextMenuAction(android.R.id.copy)
         jumpToEdge(start = false)
         android.widget.Toast.makeText(this, "全文をコピーしました", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 選んでいるところをコピー。何も選んでいなければ、そう知らせる。 */
+    private fun copySelection() {
+        if (isComposing) render(session.submit())
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)
+        if (selected.isNullOrEmpty()) {
+            toast("コピーしたいところを選んでください（⇔の「選択」でも選べます）")
+            return
+        }
+        ic.performContextMenuAction(android.R.id.copy)
+        if (scratchActive) clipboardManager?.setPrimaryClip(android.content.ClipData.newPlainText("scratch", selected))
+        toast("コピーしました")
+    }
+
+    private fun pasteClipboard() {
+        if (isComposing) render(session.submit())
+        val ic = currentInputConnection ?: return
+        if (scratchActive) {
+            ClipboardHistory.readText(clipboardManager)?.let { ic.commitText(it, 1) }
+            return
+        }
+        ic.performContextMenuAction(android.R.id.paste)
+    }
+
+    /** 入力欄を全部消す。消した文はクリップボードに入れておくので、貼付で戻せる。 */
+    private fun clearAll() {
+        if (isComposing) render(session.submit())
+        val ic = currentInputConnection ?: return
+        val all = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+        if (all.isEmpty()) return
+        clipboardManager?.setPrimaryClip(android.content.ClipData.newPlainText("cleared", all))
+        if (scratchActive) {
+            scratchBuffer.clear()
+            refreshScratch()
+        } else {
+            ic.performContextMenuAction(android.R.id.selectAll)
+            ic.commitText("", 1)
+        }
+        toast("全部消しました（貼付で戻せます）")
+    }
+
+    private fun toast(text: String) =
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+
+    // ---- 下書きメモ（キーボードの中の仮入力スペース） -------------------------------------------
+
+    /** 下書きメモを開いている間は、打った文字をアプリの入力欄ではなくここに入れる。 */
+    private var scratchActive = false
+    private val scratchBuffer = android.text.SpannableStringBuilder()
+    private var scratchView: View? = null
+    private var scratchText: android.widget.TextView? = null
+    private var scratchConnection: ScratchConnection? = null
+
+    override fun getCurrentInputConnection(): InputConnection? =
+        if (scratchActive) scratchConnection else super.getCurrentInputConnection()
+
+    private inner class ScratchConnection(view: View) : android.view.inputmethod.BaseInputConnection(view, true) {
+        override fun getEditable(): android.text.Editable = scratchBuffer
+
+        override fun endBatchEdit(): Boolean {
+            val r = super.endBatchEdit()
+            refreshScratch()
+            return r
+        }
+
+        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+            super.commitText(text, newCursorPosition).also { refreshScratch() }
+
+        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
+            super.setComposingText(text, newCursorPosition).also { refreshScratch() }
+
+        override fun finishComposingText(): Boolean = super.finishComposingText().also { refreshScratch() }
+
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
+            super.deleteSurroundingText(beforeLength, afterLength).also { refreshScratch() }
+
+        override fun setSelection(start: Int, end: Int): Boolean =
+            super.setSelection(start, end).also { refreshScratch() }
+
+        override fun getExtractedText(request: android.view.inputmethod.ExtractedTextRequest?, flags: Int) =
+            android.view.inputmethod.ExtractedText().apply {
+                text = scratchBuffer.toString()
+                startOffset = 0
+                selectionStart = android.text.Selection.getSelectionStart(scratchBuffer).coerceAtLeast(0)
+                selectionEnd = android.text.Selection.getSelectionEnd(scratchBuffer).coerceAtLeast(0)
+            }
+
+        override fun performContextMenuAction(id: Int): Boolean {
+            when (id) {
+                android.R.id.selectAll -> android.text.Selection.selectAll(scratchBuffer)
+                android.R.id.copy -> getSelectedText(0)?.let {
+                    clipboardManager?.setPrimaryClip(android.content.ClipData.newPlainText("scratch", it))
+                }
+                android.R.id.paste -> ClipboardHistory.readText(clipboardManager)?.let { commitText(it, 1) }
+                android.R.id.cut -> getSelectedText(0)?.let {
+                    clipboardManager?.setPrimaryClip(android.content.ClipData.newPlainText("scratch", it))
+                    commitText("", 1)
+                }
+            }
+            refreshScratch()
+            return true
+        }
+
+        override fun sendKeyEvent(event: android.view.KeyEvent): Boolean {
+            if (event.action != android.view.KeyEvent.ACTION_DOWN) return true
+            val start = android.text.Selection.getSelectionStart(scratchBuffer).coerceAtLeast(0)
+            val end = android.text.Selection.getSelectionEnd(scratchBuffer).coerceAtLeast(0)
+            val shift = event.isShiftPressed
+            val anchor = if (shift) start else -1
+            fun move(to: Int) {
+                val p = to.coerceIn(0, scratchBuffer.length)
+                if (anchor >= 0) android.text.Selection.setSelection(scratchBuffer, anchor, p)
+                else android.text.Selection.setSelection(scratchBuffer, p)
+            }
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DEL -> deleteSurroundingText(if (start == end) 1 else 0, 0)
+                    .also { if (start != end) commitText("", 1) }
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> move(end - 1)
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> move(end + 1)
+                android.view.KeyEvent.KEYCODE_MOVE_HOME, android.view.KeyEvent.KEYCODE_DPAD_UP -> move(0)
+                android.view.KeyEvent.KEYCODE_MOVE_END, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> move(scratchBuffer.length)
+                android.view.KeyEvent.KEYCODE_ENTER -> commitText("\n", 1)
+                else -> event.unicodeChar.takeIf { it > 0 }?.let { commitText(it.toChar().toString(), 1) }
+            }
+            refreshScratch()
+            return true
+        }
+    }
+
+    /** 下書きの表示を今の中身に合わせる。カーソルの場所に縦線を入れる。 */
+    private fun refreshScratch() {
+        val tv = scratchText ?: return
+        val caret = android.text.Selection.getSelectionEnd(scratchBuffer).let {
+            if (it < 0) scratchBuffer.length else it
+        }
+        val shown = android.text.SpannableStringBuilder(scratchBuffer)
+        shown.insert(caret.coerceIn(0, shown.length), "▏")
+        if (scratchBuffer.isEmpty()) shown.append(" ここに書いて、入力欄へ入れたりコピーしたりできます")
+        tv.text = shown
+        (tv.parent as? android.widget.ScrollView)?.post { (tv.parent as? android.widget.ScrollView)?.fullScroll(View.FOCUS_DOWN) }
+        settings.scratchText = scratchBuffer.toString()
+    }
+
+    private fun buildScratchView(): View {
+        val density = resources.displayMetrics.density
+        val color = theme.labelColor
+        val text = android.widget.TextView(this).apply {
+            setTextColor(color)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+        }
+        scratchText = text
+        val box = android.widget.ScrollView(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 8 * density
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x14))
+                setStroke((1 * density).toInt(), androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x55))
+            }
+            addView(text)
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun btn(label: String, accent: Boolean = false, action: () -> Unit) {
+            buttons.addView(android.widget.TextView(this).apply {
+                this.text = label
+                gravity = android.view.Gravity.CENTER
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(if (accent) android.graphics.Color.WHITE else color)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 8 * density
+                    setColor(if (accent) theme.flickGuideColor else androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x1F))
+                }
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                val m = (2 * density).toInt(); setMargins(m, m, m, m)
+            })
+        }
+        btn("入力欄へ", accent = true) { flushScratch(insert = true) }
+        btn("コピー") {
+            if (isComposing) render(session.submit())
+            clipboardManager?.setPrimaryClip(android.content.ClipData.newPlainText("scratch", scratchBuffer.toString()))
+            toast("下書きをコピーしました")
+        }
+        btn("メモへ") {
+            if (isComposing) render(session.submit())
+            val t = scratchBuffer.toString().trim()
+            if (t.isNotEmpty()) {
+                settings.memos = listOf(t to false) + settings.memos
+                toast("タスクメモに追加しました")
+            }
+        }
+        btn("クリア") {
+            if (isComposing) render(session.submit())
+            scratchBuffer.clear()
+            refreshScratch()
+        }
+        btn("閉じる") { flushScratch(insert = false) }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val m = (3 * density).toInt()
+            setPadding(m, m, m, m)
+            addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (34 * density).toInt()))
+        }
+    }
+
+    private fun toggleScratch() {
+        if (scratchActive) {
+            flushScratch(insert = false)
+            return
+        }
+        val view = scratchView ?: return
+        if (isComposing) render(session.submit())
+        closeToolPanel()
+        if (scratchBuffer.isEmpty()) {
+            scratchBuffer.append(settings.scratchText)
+            android.text.Selection.setSelection(scratchBuffer, scratchBuffer.length)
+        }
+        scratchConnection = ScratchConnection(view)
+        scratchActive = true
+        stationeryBar?.visibility = View.GONE
+        stripBox?.visibility = View.VISIBLE
+        view.visibility = View.VISIBLE
+        refreshScratch()
+    }
+
+    /** 下書きを閉じる。[insert] なら中身を本物の入力欄に入れて、下書きは空にする。 */
+    private fun flushScratch(insert: Boolean) {
+        if (!scratchActive) return
+        if (isComposing) render(session.submit())
+        scratchActive = false
+        scratchView?.visibility = View.GONE
+        stationeryBar?.visibility = if (settings.stationeryBarVisible) View.VISIBLE else View.GONE
+        stripBox?.visibility = if (stationeryBar?.isWide == true) View.GONE else View.VISIBLE
+        if (insert) {
+            val text = scratchBuffer.toString()
+            if (text.isNotEmpty()) currentInputConnection?.commitText(text, 1)
+            scratchBuffer.clear()
+        }
+        settings.scratchText = scratchBuffer.toString()
+        showIdleActions()
     }
 
     private fun openSettings() {
@@ -1089,6 +1369,10 @@ class ZinnaImeService : InputMethodService() {
         }
 
         override fun onClipClearHistory() = clipboard.clear()
+
+        override fun onClipDelete(text: String, pinned: Boolean) {
+            if (pinned) settings.pinnedClips = settings.pinnedClips - text else clipboard.remove(text)
+        }
 
         override fun onEmojiFavorite(emoji: String, add: Boolean) {
             val current = settings.favoriteEmojis.toMutableList()

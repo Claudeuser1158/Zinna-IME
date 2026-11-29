@@ -58,6 +58,7 @@ class ToolPanelView(
         fun onToolClose()
         fun onClipPin(text: String, pin: Boolean) {}
         fun onClipClearHistory() {}
+        fun onClipDelete(text: String, pinned: Boolean) {}
         fun onOpenApp(url: String) {}
         fun onEmojiFavorite(emoji: String, add: Boolean) {}
         fun onDateFormatChanged(index: Int) {}
@@ -69,12 +70,13 @@ class ToolPanelView(
 
     enum class EditCommand { LEFT, RIGHT, UP, DOWN, LINE_START, LINE_END, SELECT_ALL, COPY, CUT, PASTE, BACKSPACE }
 
-    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO }
+    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME }
 
     var mode: Mode = Mode.SYMBOLS
         set(value) {
             field = value
             if (value != Mode.EDIT) selecting = false
+            if (value == Mode.TIME) pickedHour = -1
             rebuild()
         }
 
@@ -99,7 +101,7 @@ class ToolPanelView(
 
     init {
         orientation = VERTICAL
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(44f)))
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(38f)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         rebuild()
     }
@@ -124,6 +126,7 @@ class ToolPanelView(
                 Mode.EMOJI -> buildEmoji()
                 Mode.DATE -> buildDate()
                 Mode.MEMO -> buildMemo()
+                Mode.TIME -> buildTime()
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
@@ -133,13 +136,14 @@ class ToolPanelView(
 
     private fun buildHeader() {
         header.removeAllViews()
-        header.addView(key("⌨ もどる", modifierFill, sizeSp = 14f) { listener.onToolClose() }, headerParams(1.3f))
+        header.addView(key("←", modifierFill, sizeSp = 16f) { listener.onToolClose() }, headerParams(0.7f))
         val title = when (mode) {
             Mode.EDIT -> "テキスト編集"
             Mode.CLIPBOARD -> "クリップボード"
             Mode.APPS -> "アプリを呼び出す"
             Mode.EMOJI -> "絵文字"
             Mode.MEMO -> "タスクメモ"
+            Mode.TIME -> if (pickedHour < 0) "時刻：何時？" else "時刻：${pickedHour}時 何分？"
             Mode.DATE -> null
             else -> null
         }
@@ -150,6 +154,21 @@ class ToolPanelView(
                 typeface = Typeface.DEFAULT_BOLD
             }, headerParams(2f))
             header.addView(key("▶", keyFill, sizeSp = 16f) { shiftMonth(1) }, headerParams(0.8f))
+            return
+        }
+        if (mode == Mode.CLIPBOARD) {
+            header.addView(label(title ?: "").apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                typeface = Typeface.DEFAULT_BOLD
+            }, headerParams(2.2f))
+            header.addView(key("最近を消す", keyFill, sizeSp = 12f) {
+                listener.onClipClearHistory()
+                rebuild()
+            }, headerParams(1.2f))
+            header.addView(key(if (clipEditing) "✎ 完了" else "✎", if (clipEditing) accentFill else keyFill, sizeSp = 14f) {
+                clipEditing = !clipEditing
+                rebuild()
+            }, headerParams(0.8f))
             return
         }
         if (mode == Mode.EMOJI) {
@@ -228,9 +247,10 @@ class ToolPanelView(
             list.addView(label("設定アプリの「文具箱」で定型文を登録できます"), cell(1f, dp(56f)))
         }
         for (p in phrases) {
+            val body = p.substringAfter('|')
             list.addView(
-                key(p, keyFill, sizeSp = 16f, gravity = Gravity.CENTER_VERTICAL or Gravity.START) {
-                    listener.onToolText(p, 0, close = true)
+                key(body, keyFill, sizeSp = 16f, gravity = Gravity.CENTER_VERTICAL or Gravity.START) {
+                    listener.onToolText(body, 0, close = true)
                 },
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(50f)).apply { setMargins(gap, gap, gap, gap) },
             )
@@ -288,6 +308,10 @@ class ToolPanelView(
 
     // ---- クリップボード -----------------------------------------------------------------------
 
+    /** クリップボードの「✎」がオンのとき、カードに固定・削除のボタンを出す。 */
+    private var clipEditing = false
+
+    /** Gboard と同じ形：2列のカード。上が「固定済み」、下が「最近」。長押しで固定／解除。 */
     private fun buildClipboard(): View {
         val list = LinearLayout(context).apply { orientation = VERTICAL }
         val pinned = pinnedClips()
@@ -295,25 +319,30 @@ class ToolPanelView(
         fun section(title: String) = list.addView(
             label(title).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setPadding(dp(8f), 0, 0, 0)
-                typeface = Typeface.DEFAULT_BOLD
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                alpha = 0.75f
+                setPadding(dp(6f), 0, 0, 0)
             },
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(30f)),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(22f)),
         )
-        section("📌 保存した文章")
-        if (pinned.isEmpty()) list.addView(hint("履歴の「📌」で、ここにずっと残せます"))
-        pinned.forEach { list.addView(clipRow(it, pinned = true)) }
-        section("🕘 履歴")
-        if (history.isEmpty()) list.addView(hint("コピーした文章がここにたまります"))
-        history.forEach { list.addView(clipRow(it, pinned = false)) }
+        fun grid(items: List<String>, isPinned: Boolean) {
+            items.chunked(2).forEach { pair ->
+                val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+                pair.forEach { row.addView(clipCard(it, isPinned), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(gap, gap, gap, gap) }) }
+                if (pair.size == 1) row.addView(View(context), LayoutParams(0, 1, 1f))
+                list.addView(row)
+            }
+        }
+        if (pinned.isEmpty() && history.isEmpty()) {
+            list.addView(hint("コピーした文がここに並びます。長押しで固定（ずっと残す）"))
+        }
+        if (pinned.isNotEmpty()) {
+            section("📌 固定済み")
+            grid(pinned, true)
+        }
         if (history.isNotEmpty()) {
-            list.addView(
-                key("履歴をすべて消す", modifierFill, sizeSp = 13f) {
-                    listener.onClipClearHistory()
-                    rebuild()
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(40f)).apply { setMargins(gap, dp(8f), gap, gap) },
-            )
+            section("最近")
+            grid(history, false)
         }
         return ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
@@ -321,10 +350,51 @@ class ToolPanelView(
         }
     }
 
+    private fun clipCard(text: String, pinned: Boolean): View {
+        val card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = keyBackground(keyFill)
+        }
+        val body = TextView(context).apply {
+            this.text = text.trim()
+            setTextColor(theme.labelColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            maxLines = 4
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            minHeight = dp(56f)
+            setOnClickListener {
+                if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                listener.onToolText(text, 0, close = true)
+            }
+            setOnLongClickListener {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                listener.onClipPin(text, !pinned)
+                android.widget.Toast.makeText(context, if (pinned) "固定を外しました" else "固定しました", android.widget.Toast.LENGTH_SHORT).show()
+                rebuild()
+                true
+            }
+        }
+        card.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        if (clipEditing) {
+            card.addView(row(listOf(
+                key(if (pinned) "固定を外す" else "📌 固定", modifierFill, sizeSp = 12f) {
+                    listener.onClipPin(text, !pinned)
+                    rebuild()
+                } to 1f,
+                key("✕ 削除", modifierFill, sizeSp = 12f) {
+                    listener.onClipDelete(text, pinned)
+                    rebuild()
+                } to 1f,
+            )), LayoutParams(LayoutParams.MATCH_PARENT, dp(32f)))
+        }
+        return card
+    }
+
     private fun hint(text: String) = label(text).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        alpha = 0.7f
-        setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        alpha = 0.65f
+        setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
     }
 
     /** 1件ぶん。本文（2行まで）をタップで入力、右のボタンでピン留め／解除。 */
@@ -494,6 +564,69 @@ class ToolPanelView(
             2 -> "$m/$d($w)"
             3 -> "$m/$d"
             else -> "${y}年${m}月${d}日($w)"
+        }
+    }
+
+    // ---- 時刻 ----------------------------------------------------------------------------------
+
+    /** 選んだ「時」。-1 はまだ。 */
+    private var pickedHour = -1
+    private var timeFormat = 0
+
+    private fun buildTime(): View {
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        val grid = LinearLayout(context).apply { orientation = VERTICAL }
+        if (pickedHour < 0) {
+            (0..23).chunked(6).forEach { hours ->
+                grid.addView(row(hours.map { h ->
+                    key(h.toString(), keyFill, sizeSp = 16f) {
+                        pickedHour = h
+                        rebuild()
+                    } to 1f
+                }), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+        } else {
+            (0..55 step 5).chunked(6).forEach { mins ->
+                grid.addView(row(mins.map { m ->
+                    key(":%02d".format(m), if (m % 15 == 0) modifierFill else keyFill, sizeSp = 16f) {
+                        listener.onToolText(formatTime(pickedHour, m), 0, close = true)
+                        pickedHour = -1
+                    } to 1f
+                }), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+            grid.addView(row(listOf(
+                key("${pickedHour}時だけ入れる", keyFill, sizeSp = 13f) {
+                    listener.onToolText(formatTime(pickedHour, -1), 0, close = true)
+                    pickedHour = -1
+                } to 1f,
+                key("← 時を選びなおす", modifierFill, sizeSp = 13f) {
+                    pickedHour = -1
+                    rebuild()
+                } to 1f,
+            )), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        column.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(row(listOf(
+            key("今", modifierFill, sizeSp = 14f) {
+                val now = java.util.Calendar.getInstance()
+                listener.onToolText(formatTime(now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE)), 0, close = true)
+            } to 1f,
+            key("書式：" + formatTime(14, 30), keyFill, sizeSp = 13f) {
+                timeFormat = (timeFormat + 1) % 3
+                rebuild()
+            } to 2f,
+        )), LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)))
+        return column
+    }
+
+    /** [minute] が -1 なら「14時」「14:00」のように時だけ。 */
+    private fun formatTime(hour: Int, minute: Int): String = when (timeFormat) {
+        0 -> if (minute < 0) "$hour:00" else "$hour:%02d".format(minute)
+        1 -> if (minute <= 0) "${hour}時" else "${hour}時${minute}分"
+        else -> {
+            val ampm = if (hour < 12) "午前" else "午後"
+            val h12 = if (hour % 12 == 0) 12 else hour % 12
+            if (minute <= 0) "$ampm${h12}時" else "$ampm${h12}時${minute}分"
         }
     }
 

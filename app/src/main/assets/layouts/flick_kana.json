@@ -308,7 +308,15 @@
       "keys": [
         {
           "weight": 1.0,
+          "label": "😊",
           "center": {
+            "label": "😊",
+            "action": {
+              "type": "tool",
+              "name": "emoji"
+            }
+          },
+          "up": {
             "label": "数字",
             "action": {
               "type": "layout",
@@ -451,8 +459,16 @@
       "keys": [
         {
           "weight": 1.0,
+          "label": "英数",
           "center": {
             "label": "英数",
+            "action": {
+              "type": "tool",
+              "name": "alnum"
+            }
+          },
+          "up": {
+            "label": "ABC",
             "action": {
               "type": "layout",
               "layoutId": "flick_ascii"

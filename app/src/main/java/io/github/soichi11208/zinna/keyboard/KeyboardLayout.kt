@@ -160,6 +160,11 @@ sealed interface KeyAction {
     @Serializable
     @SerialName("ime_picker")
     data object ShowImePicker : KeyAction
+
+    /** キーボードのパネル（絵文字・クリップボードなど）を開く。[name] は "emoji" など。 */
+    @Serializable
+    @SerialName("tool")
+    data class OpenTool(val name: String) : KeyAction
 }
 
 enum class KeyStyle { CHARACTER, MODIFIER, ACTION }

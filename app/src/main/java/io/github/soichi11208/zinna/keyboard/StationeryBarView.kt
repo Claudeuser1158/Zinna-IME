@@ -67,6 +67,11 @@ class StationeryBarView(
         rebuild()
     }
 
+    /** 英数タブを開く（もう開いていれば記号タブに戻す）。メインキーボードの「英数」キーから。 */
+    fun showAlnum() {
+        select(if (tab == Tab.ALNUM) Tab.SYMBOLS else Tab.ALNUM)
+    }
+
     /** 記号タブに戻す。かなを打ち始めたとき、英数で隠れていた変換候補を出すために使う。 */
     fun resetTab() {
         if (tab == Tab.SYMBOLS) return
@@ -160,8 +165,10 @@ class StationeryBarView(
             val view = if (s == MORE) {
                 button("＋", modFill, 18f) { onMoreEmoji() }
             } else {
-                val pair = s.length == 2 && s[0] in OPENERS
-                button(s, keyFill, sizeSp) { onText(s, if (pair) 1 else 0) }
+                // 定型文は「略称|本文」と書くと、ボタンには略称だけを出す
+                val (face, body) = s.split('|', limit = 2).let { if (it.size == 2) it[0] to it[1] else s to s }
+                val pair = body.length == 2 && body[0] in OPENERS
+                button(face, keyFill, sizeSp, autoSize = fixedWidth != null) { onText(body, if (pair) 1 else 0) }
             }
             line.addView(
                 view,
@@ -232,7 +239,14 @@ class StationeryBarView(
         lastTapAt = now
     }
 
-    private fun button(text: String, fill: Int, sizeSp: Float, bold: Boolean = false, onClick: () -> Unit) =
+    private fun button(
+        text: String,
+        fill: Int,
+        sizeSp: Float,
+        bold: Boolean = false,
+        autoSize: Boolean = true,
+        onClick: () -> Unit,
+    ) =
         TextView(context).apply {
             this.text = text
             setTextColor(if (fill == accentFill) Color.WHITE else theme.labelColor)
@@ -241,7 +255,13 @@ class StationeryBarView(
             gravity = Gravity.CENTER
             maxLines = 1
             includeFontPadding = false
-            setPadding(dp(6f), 0, dp(6f), 0)
+            setPadding(dp(3f), 0, dp(3f), 0)
+            // 幅が足りないときは文字を小さくして、全部見えるようにする（ABC が A だけにならないように）
+            if (autoSize) {
+                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    this, 8, sizeSp.toInt().coerceAtLeast(9), 1, TypedValue.COMPLEX_UNIT_SP,
+                )
+            }
             background = GradientDrawable().apply {
                 cornerRadius = 8f * density
                 setColor(fill)
