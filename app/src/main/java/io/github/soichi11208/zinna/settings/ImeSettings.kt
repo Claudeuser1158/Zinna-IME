@@ -121,6 +121,16 @@ class ImeSettings(context: Context) {
             bumpRevision()
         }
 
+    /** 候補の段のツールの並び。1段目と2段目の id のリスト。 */
+    var toolbarRows: List<List<String>>
+        get() = (prefs.getString(KEY_TOOLBAR, null) ?: ToolbarTools.DEFAULT).split('|')
+            .map { row -> row.split(' ').filter { it.isNotBlank() } }
+            .let { if (it.size < 2) it + listOf(emptyList()) else it.take(2) }
+        set(value) {
+            prefs.edit().putString(KEY_TOOLBAR, value.joinToString("|") { it.joinToString(" ") }).apply()
+            bumpRevision()
+        }
+
     /** キーボードの下書きメモの中身。 */
     var scratchText: String
         get() = prefs.getString(KEY_SCRATCH, null) ?: ""
@@ -304,6 +314,7 @@ class ImeSettings(context: Context) {
         private const val KEY_DATE_FORMAT = "date_format"
         private const val KEY_MEMOS = "memos"
         private const val KEY_SCRATCH = "scratch_text"
+        private const val KEY_TOOLBAR = "toolbar_rows"
         private const val KEY_CUSTOM_COLORS = "custom_colors"
         const val DEFAULT_CUSTOM_COLORS = "#E8F4EF,#FFFFFF,#2F4F44,#5FAF92"
         const val DEFAULT_EMOJIS = "😊 🥰 😆 🤣 😭 🥺 🙏 👍 👏 ✨ 🎉 💕 ❤️ ♡ 🙇‍♀️ 💦 ☕ 🌸"

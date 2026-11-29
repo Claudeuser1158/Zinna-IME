@@ -84,6 +84,7 @@ class ZinnaImeService : InputMethodService() {
     /** 変換候補とツールの列を重ねて入れる箱。打っていないときはツール、打っているときは候補。 */
     private var stripBox: android.widget.FrameLayout? = null
     private var idleToolbar: View? = null
+    private var barHeightPx = 0
     private var candidateView: CandidateStripView? = null
     private var layout: KeyboardLayout? = null
     private var theme: KeyboardTheme = KeyboardTheme.Default
@@ -261,14 +262,10 @@ class ZinnaImeService : InputMethodService() {
             onMoreEmoji = { openToolPanel(ToolPanelView.Mode.EMOJI) },
         )
         // 英数タブのときは変換候補の段を隠して、その高さぶんサブキーボードを大きくする
-        bar.onWideChanged = { wide ->
-            if (wide && isComposing) render(session.submit())
+        barHeightPx = barHeight
+        bar.onWideChanged = { _ ->
             candidates.expanded = false
-            stripBox?.visibility = if (wide) View.GONE else View.VISIBLE
-            (bar.layoutParams as? LinearLayout.LayoutParams)?.let {
-                it.height = if (wide) barHeight + collapsedStripHeight else barHeight
-                bar.layoutParams = it
-            }
+            applyBarLayout()
         }
         if (!settings.stationeryBarVisible) bar.visibility = View.GONE
         // 下書きメモはサブキーボードと同じ場所に、少し高めに出す
@@ -283,9 +280,15 @@ class ZinnaImeService : InputMethodService() {
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             ))
+            // ツールは候補の段いっぱいに広げる（2段ならちょうど埋まる。1段なら真ん中に）
+            val toolbarHeight = if (settings.toolbarRows.count { it.isNotEmpty() } >= 2) {
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            } else {
+                (TOOLBAR_HEIGHT_DP * resources.displayMetrics.density).toInt()
+            }
             addView(toolbar, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                (TOOLBAR_HEIGHT_DP * resources.displayMetrics.density).toInt(),
+                toolbarHeight,
                 android.view.Gravity.CENTER_VERTICAL,
             ))
         }
@@ -805,11 +808,29 @@ class ZinnaImeService : InputMethodService() {
         } else {
             stripContent = StripContent.CANDIDATES
             idleToolbar?.visibility = View.GONE
-            // 英数タブで候補の段を隠していたら、記号タブに戻して候補を見せる
-            if (stationeryBar?.isWide == true) stationeryBar?.resetTab()
             candidateView?.setCandidates(zenzaiBaseCandidates(state), state.focusedCandidateIndex)
         }
+        applyBarLayout()
         requestZenzai(state)
+    }
+
+    /**
+     * 英数タブは、候補を出していないときだけ候補の段の場所まで広げる。かなを打って候補が出たら、
+     * 英数タブのまま元の高さに戻して候補の段を見せる（記号タブには戻さない）。
+     */
+    private fun applyBarLayout() {
+        val bar = stationeryBar ?: return
+        val box = stripBox ?: return
+        if (scratchActive || toolPanel?.visibility == View.VISIBLE) return
+        val expand = bar.isWide && stripContent != StripContent.CANDIDATES
+        box.visibility = if (expand) View.GONE else View.VISIBLE
+        (bar.layoutParams as? LinearLayout.LayoutParams)?.let {
+            val h = if (expand) barHeightPx + collapsedStripHeight else barHeightPx
+            if (it.height != h) {
+                it.height = h
+                bar.layoutParams = it
+            }
+        }
     }
 
     private fun cancelZenzai() {
@@ -977,59 +998,62 @@ class ZinnaImeService : InputMethodService() {
      * いちばん上の細いツールの列。サブキーボードと押し間違えないよう、キーの形にせず
      * アイコンだけを並べ、下に区切り線を引く。
      */
+    /** ツールの id ごとの動き。表示名とアイコンは [io.github.soichi11208.zinna.settings.ToolbarTools]。 */
+    private fun runTool(id: String) {
+        when (id) {
+            "clipboard" -> openToolPanel(ToolPanelView.Mode.CLIPBOARD)
+            "copy" -> copySelection()
+            "paste" -> pasteClipboard()
+            "scratch" -> toggleScratch()
+            "memo" -> openToolPanel(ToolPanelView.Mode.MEMO)
+            "date" -> openToolPanel(ToolPanelView.Mode.DATE)
+            "time" -> openToolPanel(ToolPanelView.Mode.TIME)
+            "edit" -> openToolPanel(ToolPanelView.Mode.EDIT)
+            "home" -> jumpToEdge(start = true)
+            "end" -> jumpToEdge(start = false)
+            "copyall" -> copyAll()
+            "clearall" -> clearAll()
+            "apps" -> openToolPanel(ToolPanelView.Mode.APPS)
+            "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
+            "undo" -> render(session.undo())
+            "settings" -> openSettings()
+        }
+    }
+
+    /**
+     * 打っていないときに候補の段に出すツール。並びと段（1段か2段か）は設定で決める。
+     * 上のサブキーボードと押し間違えないよう、上に区切り線を引く。
+     */
     private fun buildToolbar(): View {
         val density = resources.displayMetrics.density
         val color = theme.labelColor
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        fun tool(label: String, sizeSp: Float = 17f, action: () -> Unit) {
-            val v = android.widget.TextView(this).apply {
-                text = label
-                setTextColor(color)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp)
-                gravity = android.view.Gravity.CENTER
-                isSingleLine = true
-                setOnClickListener {
-                    if (settings.keyHaptics) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                    action()
-                }
-            }
-            // 数が多いので横にスクロールできる並びにする（1つ約44dp）
-            val w = ((if (label.length > 2) 64 else if (label.length == 2) 50 else 44) * density).toInt()
-            row.addView(v, LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.MATCH_PARENT))
-        }
-        tool("📋", 16f) { openToolPanel(ToolPanelView.Mode.CLIPBOARD) }
-        tool("コピー", 13f) { copySelection() }
-        tool("貼付", 13f) { pasteClipboard() }
-        tool("🗒", 16f) { toggleScratch() }
-        tool("📝", 16f) { openToolPanel(ToolPanelView.Mode.MEMO) }
-        tool("📅", 16f) { openToolPanel(ToolPanelView.Mode.DATE) }
-        tool("🕒", 16f) { openToolPanel(ToolPanelView.Mode.TIME) }
-        tool("⇔") { openToolPanel(ToolPanelView.Mode.EDIT) }
-        tool("⇤") { jumpToEdge(start = true) }
-        tool("⇥") { jumpToEdge(start = false) }
-        tool("全コピー", 13f) { copyAll() }
-        tool("全消し", 13f) { clearAll() }
-        tool("▦") { openToolPanel(ToolPanelView.Mode.APPS) }
-        tool("↶") { render(session.undo()) }
-        tool("⚙") { openSettings() }
-        val divider = View(this).apply {
+        val rows = settings.toolbarRows.filter { it.isNotEmpty() }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(View(this).apply {
             setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x40))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)))
+        for (ids in rows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            for (id in ids) {
+                val tool = io.github.soichi11208.zinna.settings.ToolbarTools.find(id) ?: continue
+                row.addView(android.widget.TextView(this).apply {
+                    text = tool.icon
+                    setTextColor(color)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (tool.icon.length > 2) 12f else 16f)
+                    gravity = android.view.Gravity.CENTER
+                    isSingleLine = true
+                    setOnClickListener {
+                        if (settings.keyHaptics) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                        runTool(id)
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (tool.icon.length > 2) 1.4f else 1f))
+            }
+            column.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        // 上のサブキーボードと押し間違えないよう、上に区切り線を引く
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)))
-            addView(android.widget.HorizontalScrollView(this@ZinnaImeService).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(row, android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                ))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        }
+        return column
     }
 
     /** 入力欄の先頭か末尾へカーソルを動かす。 */
@@ -1294,7 +1318,8 @@ class ZinnaImeService : InputMethodService() {
         scratchActive = false
         scratchView?.visibility = View.GONE
         stationeryBar?.visibility = if (settings.stationeryBarVisible) View.VISIBLE else View.GONE
-        stripBox?.visibility = if (stationeryBar?.isWide == true) View.GONE else View.VISIBLE
+        stripBox?.visibility = View.VISIBLE
+        applyBarLayout()
         if (insert) {
             val text = scratchBuffer.toString()
             if (text.isNotEmpty()) currentInputConnection?.commitText(text, 1)
@@ -1319,7 +1344,8 @@ class ZinnaImeService : InputMethodService() {
         panel.visibility = View.GONE
         keyboardView?.visibility = View.VISIBLE
         stationeryBar?.visibility = if (settings.stationeryBarVisible) View.VISIBLE else View.GONE
-        stripBox?.visibility = if (stationeryBar?.isWide == true) View.GONE else View.VISIBLE
+        stripBox?.visibility = View.VISIBLE
+        applyBarLayout()
     }
 
     private val toolListener = object : ToolPanelView.Listener {

@@ -116,6 +116,8 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
 
         AppearanceCard()
 
+        ToolbarCard()
+
         LookCard()
 
         CandidateCard()
@@ -528,15 +530,10 @@ private fun KeyboardCard() {
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "📋 クリップボードがGboardのような2列のカードに。長押しで固定、✎で固定・削除、「最近を消す」",
-    "打ち終わったら（下線が消えたら）予測は出さず、すぐツールの列に戻る",
-    "ツールの列に「コピー」「貼付」「全消し」「🗒 下書き」「🕒 時刻」を追加（横にスクロール）",
-    "🗒 下書き：キーボードの中に書ける場所。入力欄へ・コピー・メモへ・クリア",
-    "🕒 時刻：時→分の順にタップ。「今」ボタン、書式の切り替え（14:30／14時30分／午後2時30分）",
-    "かなキーの左の「数字」が「😊」に（タップで絵文字、上フリックで数字）",
-    "かなキーの左の「英数」はサブキーボードの英数を開く（上フリックで英字キーボード）",
-    "サブキーボードの文字が入りきらないときは小さくして全部見せる（ABC など）",
-    "定型文は「略称|本文」と書くとボタンに略称が出る",
+    "英数タブで、かなを打って予測が出ても英数のまま（候補の段だけ戻る）",
+    "ツールは候補の段いっぱいに2段で並ぶ（すき間をなくした）",
+    "設定「ツールの並び」で、ツールごとに1段目・2段目・なし と順番を決められる",
+    "かなキーの左上「記号」で記号キーボード（（）「」〜！♡①→○％¥★：など。上フリックで↶元に戻す）",
 )
 
 @Composable
@@ -591,6 +588,86 @@ private fun ChoiceRows(choices: List<Pair<String, String>>, selected: String, pe
                 }
                 repeat(perRow - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
             }
+        }
+    }
+}
+
+/**
+ * 候補の段のツールの並び。ツールごとに「1段目・2段目・出さない」を選び、▲▼で順番を変える。
+ */
+@Composable
+private fun ToolbarCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var rows by remember { mutableStateOf(settings.toolbarRows) }
+    fun save(next: List<List<String>>) {
+        rows = next
+        settings.toolbarRows = next
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("ツールの並び", style = MaterialTheme.typography.titleMedium)
+            Text("打っていないときに、変換候補の場所に出るボタンです。1段目・2段目に分けて、▲▼で順番を変えられます",
+                style = MaterialTheme.typography.bodySmall)
+            // いまの並び（1段目→2段目→出さないもの）の順に一覧にする
+            val placed = rows[0] + rows[1]
+            val unused = ToolbarTools.all.map { it.id }.filter { it !in placed }
+            for (id in placed + unused) {
+                val tool = ToolbarTools.find(id) ?: continue
+                val where = when (id) {
+                    in rows[0] -> 0
+                    in rows[1] -> 1
+                    else -> 2
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tool.icon, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(0.6f))
+                    Text(tool.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1.4f))
+                    listOf("1段", "2段", "なし").forEachIndexed { i, label ->
+                        val onClick = {
+                            val r0 = rows[0].filter { it != id }.toMutableList()
+                            val r1 = rows[1].filter { it != id }.toMutableList()
+                            when (i) { 0 -> r0 += id; 1 -> r1 += id }
+                            save(listOf(r0, r1))
+                        }
+                        if (i == where) {
+                            Button(onClick = onClick, modifier = Modifier.weight(1f),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(label) }
+                        } else {
+                            OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(label) }
+                        }
+                    }
+                    if (where < 2) {
+                        val list = rows[where]
+                        val idx = list.indexOf(id)
+                        OutlinedButton(
+                            onClick = {
+                                if (idx > 0) {
+                                    val m = list.toMutableList(); m.removeAt(idx); m.add(idx - 1, id)
+                                    save(if (where == 0) listOf(m, rows[1]) else listOf(rows[0], m))
+                                }
+                            },
+                            modifier = Modifier.weight(0.7f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) { Text("▲") }
+                        OutlinedButton(
+                            onClick = {
+                                if (idx < list.size - 1) {
+                                    val m = list.toMutableList(); m.removeAt(idx); m.add(idx + 1, id)
+                                    save(if (where == 0) listOf(m, rows[1]) else listOf(rows[0], m))
+                                }
+                            },
+                            modifier = Modifier.weight(0.7f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) { Text("▼") }
+                    } else {
+                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1.4f))
+                    }
+                }
+            }
+            OutlinedButton(onClick = {
+                save(ToolbarTools.DEFAULT.split('|').map { r -> r.split(' ').filter { it.isNotBlank() } })
+            }) { Text("最初の並びに戻す") }
         }
     }
 }

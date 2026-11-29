@@ -1,0 +1,580 @@
+{
+  "id": "flick_kigou",
+  "label": "記号",
+  "inputStyle": "TOGGLE_FLICK_NUMBER",
+  "rows": [
+    {
+      "keys": [
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "123",
+            "action": {
+              "type": "layout",
+              "layoutId": "flick_symbol"
+            }
+          },
+          "style": "MODIFIER"
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "（",
+            "action": {
+              "type": "symbol",
+              "text": "（"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "「",
+            "action": {
+              "type": "symbol",
+              "text": "「"
+            }
+          },
+          "up": {
+            "label": "）",
+            "action": {
+              "type": "symbol",
+              "text": "）"
+            }
+          },
+          "right": {
+            "label": "」",
+            "action": {
+              "type": "symbol",
+              "text": "」"
+            }
+          },
+          "down": {
+            "label": "・",
+            "action": {
+              "type": "symbol",
+              "text": "・"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "『",
+            "action": {
+              "type": "symbol",
+              "text": "『"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "【",
+            "action": {
+              "type": "symbol",
+              "text": "【"
+            }
+          },
+          "up": {
+            "label": "』",
+            "action": {
+              "type": "symbol",
+              "text": "』"
+            }
+          },
+          "right": {
+            "label": "】",
+            "action": {
+              "type": "symbol",
+              "text": "】"
+            }
+          },
+          "down": {
+            "label": "※",
+            "action": {
+              "type": "symbol",
+              "text": "※"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "〜",
+            "action": {
+              "type": "symbol",
+              "text": "〜"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "ー",
+            "action": {
+              "type": "symbol",
+              "text": "ー"
+            }
+          },
+          "up": {
+            "label": "…",
+            "action": {
+              "type": "symbol",
+              "text": "…"
+            }
+          },
+          "right": {
+            "label": "・",
+            "action": {
+              "type": "symbol",
+              "text": "・"
+            }
+          },
+          "down": {
+            "label": "＝",
+            "action": {
+              "type": "symbol",
+              "text": "＝"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "⌫",
+            "action": {
+              "type": "backspace"
+            }
+          },
+          "style": "ACTION",
+          "repeatable": true
+        }
+      ]
+    },
+    {
+      "keys": [
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "◀",
+            "action": {
+              "type": "cursor",
+              "delta": -1
+            }
+          },
+          "style": "MODIFIER",
+          "repeatable": true
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "！",
+            "action": {
+              "type": "symbol",
+              "text": "！"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "？",
+            "action": {
+              "type": "symbol",
+              "text": "？"
+            }
+          },
+          "up": {
+            "label": "♡",
+            "action": {
+              "type": "symbol",
+              "text": "♡"
+            }
+          },
+          "right": {
+            "label": "☆",
+            "action": {
+              "type": "symbol",
+              "text": "☆"
+            }
+          },
+          "down": {
+            "label": "♪",
+            "action": {
+              "type": "symbol",
+              "text": "♪"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "①",
+            "action": {
+              "type": "symbol",
+              "text": "①"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "②",
+            "action": {
+              "type": "symbol",
+              "text": "②"
+            }
+          },
+          "up": {
+            "label": "③",
+            "action": {
+              "type": "symbol",
+              "text": "③"
+            }
+          },
+          "right": {
+            "label": "④",
+            "action": {
+              "type": "symbol",
+              "text": "④"
+            }
+          },
+          "down": {
+            "label": "⑤",
+            "action": {
+              "type": "symbol",
+              "text": "⑤"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "⑥",
+            "action": {
+              "type": "symbol",
+              "text": "⑥"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "⑦",
+            "action": {
+              "type": "symbol",
+              "text": "⑦"
+            }
+          },
+          "up": {
+            "label": "⑧",
+            "action": {
+              "type": "symbol",
+              "text": "⑧"
+            }
+          },
+          "right": {
+            "label": "⑨",
+            "action": {
+              "type": "symbol",
+              "text": "⑨"
+            }
+          },
+          "down": {
+            "label": "⑩",
+            "action": {
+              "type": "symbol",
+              "text": "⑩"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "▶",
+            "action": {
+              "type": "cursor",
+              "delta": 1
+            }
+          },
+          "style": "ACTION",
+          "repeatable": true
+        }
+      ]
+    },
+    {
+      "keys": [
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "かな",
+            "action": {
+              "type": "layout",
+              "layoutId": "flick_kana"
+            }
+          },
+          "style": "MODIFIER"
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "→",
+            "action": {
+              "type": "symbol",
+              "text": "→"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "←",
+            "action": {
+              "type": "symbol",
+              "text": "←"
+            }
+          },
+          "up": {
+            "label": "↑",
+            "action": {
+              "type": "symbol",
+              "text": "↑"
+            }
+          },
+          "right": {
+            "label": "↓",
+            "action": {
+              "type": "symbol",
+              "text": "↓"
+            }
+          },
+          "down": {
+            "label": "⇒",
+            "action": {
+              "type": "symbol",
+              "text": "⇒"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "○",
+            "action": {
+              "type": "symbol",
+              "text": "○"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "●",
+            "action": {
+              "type": "symbol",
+              "text": "●"
+            }
+          },
+          "up": {
+            "label": "◎",
+            "action": {
+              "type": "symbol",
+              "text": "◎"
+            }
+          },
+          "right": {
+            "label": "×",
+            "action": {
+              "type": "symbol",
+              "text": "×"
+            }
+          },
+          "down": {
+            "label": "△",
+            "action": {
+              "type": "symbol",
+              "text": "△"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "％",
+            "action": {
+              "type": "symbol",
+              "text": "％"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "＋",
+            "action": {
+              "type": "symbol",
+              "text": "＋"
+            }
+          },
+          "up": {
+            "label": "＃",
+            "action": {
+              "type": "symbol",
+              "text": "＃"
+            }
+          },
+          "right": {
+            "label": "＠",
+            "action": {
+              "type": "symbol",
+              "text": "＠"
+            }
+          },
+          "down": {
+            "label": "＆",
+            "action": {
+              "type": "symbol",
+              "text": "＆"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "␣",
+            "action": {
+              "type": "space"
+            }
+          },
+          "style": "ACTION",
+          "repeatable": true
+        }
+      ]
+    },
+    {
+      "keys": [
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "英数",
+            "action": {
+              "type": "layout",
+              "layoutId": "flick_ascii"
+            }
+          },
+          "style": "MODIFIER"
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "¥",
+            "action": {
+              "type": "symbol",
+              "text": "¥"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "＄",
+            "action": {
+              "type": "symbol",
+              "text": "＄"
+            }
+          },
+          "up": {
+            "label": "€",
+            "action": {
+              "type": "symbol",
+              "text": "€"
+            }
+          },
+          "right": {
+            "label": "〒",
+            "action": {
+              "type": "symbol",
+              "text": "〒"
+            }
+          },
+          "down": {
+            "label": "℃",
+            "action": {
+              "type": "symbol",
+              "text": "℃"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "★",
+            "action": {
+              "type": "symbol",
+              "text": "★"
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "■",
+            "action": {
+              "type": "symbol",
+              "text": "■"
+            }
+          },
+          "up": {
+            "label": "◆",
+            "action": {
+              "type": "symbol",
+              "text": "◆"
+            }
+          },
+          "right": {
+            "label": "▲",
+            "action": {
+              "type": "symbol",
+              "text": "▲"
+            }
+          },
+          "down": {
+            "label": "✓",
+            "action": {
+              "type": "symbol",
+              "text": "✓"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "：",
+            "action": {
+              "type": "symbol",
+              "text": "："
+            }
+          },
+          "style": "CHARACTER",
+          "left": {
+            "label": "；",
+            "action": {
+              "type": "symbol",
+              "text": "；"
+            }
+          },
+          "up": {
+            "label": "／",
+            "action": {
+              "type": "symbol",
+              "text": "／"
+            }
+          },
+          "right": {
+            "label": "＿",
+            "action": {
+              "type": "symbol",
+              "text": "＿"
+            }
+          },
+          "down": {
+            "label": "＼",
+            "action": {
+              "type": "symbol",
+              "text": "＼"
+            }
+          }
+        },
+        {
+          "weight": 1.0,
+          "center": {
+            "label": "↵",
+            "action": {
+              "type": "enter"
+            }
+          },
+          "style": "ACTION"
+        }
+      ]
+    }
+  ]
+}
