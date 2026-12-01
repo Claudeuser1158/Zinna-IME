@@ -26,9 +26,10 @@ class StationeryBarView(
     context: Context,
     private val theme: KeyboardTheme,
     private val haptics: Boolean,
-    private val symbols: List<String>,
+    /** 記号の段。2つあれば1段目・2段目、1つなら半分ずつに分ける。 */
+    private val symbols: List<List<String>>,
     private val phrases: List<String>,
-    private val emojis: List<String>,
+    private val emojis: List<List<String>>,
     private val onText: (text: String, cursorBack: Int) -> Unit,
     private val onBackspace: () -> Unit,
     /** 絵文字タブの「＋」。絵文字の一覧を開く。 */
@@ -127,8 +128,11 @@ class StationeryBarView(
         rows.removeAllViews()
         when (tab) {
             Tab.SYMBOLS -> twoRows(symbols, 18f, fixedWidth = 40f)
-            Tab.PHRASES -> twoRows(phrases, 14f, fixedWidth = null)
-            Tab.EMOJI -> twoRows(emojis + MORE, 20f, fixedWidth = 40f)
+            Tab.PHRASES -> twoRows(listOf(phrases), 14f, fixedWidth = null)
+            Tab.EMOJI -> twoRows(emojis.toMutableList().also {
+                // 一覧を開く「＋」は2段目の最後に
+                if (it.size >= 2) it[1] = it[1] + MORE else it.add(0, it.removeFirstOrNull().orEmpty() + MORE)
+            }, 20f, fixedWidth = 40f)
             Tab.ALNUM -> alnum()
         }
     }
@@ -153,10 +157,17 @@ class StationeryBarView(
 
     // ---- 2段・横スクロール（記号・定型・絵文字） ------------------------------------------------
 
-    private fun twoRows(items: List<String>, sizeSp: Float, fixedWidth: Float?) {
-        val half = (items.size + 1) / 2
-        rows.addView(scrollRow(items.take(half), sizeSp, fixedWidth), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        rows.addView(scrollRow(items.drop(half), sizeSp, fixedWidth), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    /** 段が2つ決まっていればそのまま、1つなら半分ずつに分けて2段にする。 */
+    private fun twoRows(lines: List<List<String>>, sizeSp: Float, fixedWidth: Float?) {
+        val (top, bottom) = if (lines.size >= 2) {
+            lines[0] to lines[1]
+        } else {
+            val items = lines.firstOrNull().orEmpty()
+            val half = (items.size + 1) / 2
+            items.take(half) to items.drop(half)
+        }
+        rows.addView(scrollRow(top, sizeSp, fixedWidth), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        rows.addView(scrollRow(bottom, sizeSp, fixedWidth), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
     private fun scrollRow(items: List<String>, sizeSp: Float, fixedWidth: Float?): HorizontalScrollView {

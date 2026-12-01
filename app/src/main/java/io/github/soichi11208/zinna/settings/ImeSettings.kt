@@ -90,10 +90,20 @@ class ImeSettings(context: Context) {
 
     /** サブキーボードの😊に出す絵文字。 */
     var favoriteEmojis: List<String>
-        get() = (prefs.getString(KEY_EMOJIS, null) ?: DEFAULT_EMOJIS)
-            .split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        get() = favoriteEmojiRows.flatten()
         set(value) {
-            prefs.edit().putString(KEY_EMOJIS, value.joinToString(" ")).apply()
+            // 1段目・2段目の分け方は残し、消えたものを除いて、新しいものは2段目の最後に足す
+            val rows = favoriteEmojiRows
+            val first = rows.getOrElse(0) { emptyList() }.filter { it in value }
+            val second = value.filter { it !in first }
+            favoriteEmojiRows = if (rows.size >= 2) listOf(first, second) else listOf(value)
+        }
+
+    /** 😊タブの段ごとの並び。1段だけなら、表示するときに半分ずつに分ける。 */
+    var favoriteEmojiRows: List<List<String>>
+        get() = splitRows(prefs.getString(KEY_EMOJIS, null) ?: DEFAULT_EMOJIS)
+        set(value) {
+            prefs.edit().putString(KEY_EMOJIS, joinRows(value)).apply()
             bumpRevision()
         }
 
@@ -130,6 +140,11 @@ class ImeSettings(context: Context) {
             prefs.edit().putString(KEY_TOOLBAR, value.joinToString("|") { it.joinToString(" ") }).apply()
             bumpRevision()
         }
+
+    /** 電卓メモ。「式 = 答え」、新しい順。 */
+    var calcHistory: List<String>
+        get() = (prefs.getString(KEY_CALC, null) ?: "").split('\n').filter { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_CALC, value.joinToString("\n")).apply()
 
     /** キーボードの下書きメモの中身。 */
     var scratchText: String
@@ -178,12 +193,25 @@ class ImeSettings(context: Context) {
 
     /** 文具箱の記号。空白区切り。 */
     var stationerySymbols: List<String>
-        get() = (prefs.getString(KEY_SYMBOLS, null) ?: DEFAULT_SYMBOLS)
-            .split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        get() = stationerySymbolRows.flatten()
         set(value) {
-            prefs.edit().putString(KEY_SYMBOLS, value.joinToString(" ")).apply()
+            stationerySymbolRows = listOf(value)
+        }
+
+    /** 記号タブの段ごとの並び。1段だけなら、表示するときに半分ずつに分ける。 */
+    var stationerySymbolRows: List<List<String>>
+        get() = splitRows(prefs.getString(KEY_SYMBOLS, null) ?: DEFAULT_SYMBOLS)
+        set(value) {
+            prefs.edit().putString(KEY_SYMBOLS, joinRows(value)).apply()
             bumpRevision()
         }
+
+    private fun splitRows(raw: String): List<List<String>> =
+        raw.split('\n').map { line -> line.split(' ', '　').map { it.trim() }.filter { it.isNotEmpty() } }
+            .filter { it.isNotEmpty() }.take(2)
+
+    private fun joinRows(rows: List<List<String>>): String =
+        rows.filter { it.isNotEmpty() }.joinToString("\n") { it.joinToString(" ") }
 
     /** How strongly the background image shows through, 0f–1f. */
     var backgroundOpacity: Float
@@ -315,6 +343,7 @@ class ImeSettings(context: Context) {
         private const val KEY_MEMOS = "memos"
         private const val KEY_SCRATCH = "scratch_text"
         private const val KEY_TOOLBAR = "toolbar_rows"
+        private const val KEY_CALC = "calc_history"
         private const val KEY_CUSTOM_COLORS = "custom_colors"
         const val DEFAULT_CUSTOM_COLORS = "#E8F4EF,#FFFFFF,#2F4F44,#5FAF92"
         const val DEFAULT_EMOJIS = "😊 🥰 😆 🤣 😭 🥺 🙏 👍 👏 ✨ 🎉 💕 ❤️ ♡ 🙇‍♀️ 💦 ☕ 🌸"

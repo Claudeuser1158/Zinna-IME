@@ -45,6 +45,8 @@ class ToolPanelView(
     private var dateFormat: Int = 0,
     /** タスクメモ（本文と、済んだかどうか）。 */
     private val memos: () -> List<Pair<String, Boolean>> = { emptyList() },
+    /** 電卓メモ（「式 = 答え」の履歴、新しい順）。 */
+    private val calcHistory: () -> List<String> = { emptyList() },
 ) : LinearLayout(context) {
 
     interface Listener {
@@ -66,11 +68,13 @@ class ToolPanelView(
         fun onMemoAdd(fromClipboard: Boolean): Boolean = false
         fun onMemoToggle(index: Int) {}
         fun onMemoDelete(index: Int) {}
+        fun onCalcSave(entry: String) {}
+        fun onCalcClear() {}
     }
 
     enum class EditCommand { LEFT, RIGHT, UP, DOWN, LINE_START, LINE_END, SELECT_ALL, COPY, CUT, PASTE, BACKSPACE }
 
-    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME }
+    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME, CALC }
 
     var mode: Mode = Mode.SYMBOLS
         set(value) {
@@ -127,6 +131,7 @@ class ToolPanelView(
                 Mode.DATE -> buildDate()
                 Mode.MEMO -> buildMemo()
                 Mode.TIME -> buildTime()
+                Mode.CALC -> buildCalc()
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
@@ -143,6 +148,7 @@ class ToolPanelView(
             Mode.APPS -> "アプリを呼び出す"
             Mode.EMOJI -> "絵文字・記号"
             Mode.MEMO -> "タスクメモ"
+            Mode.CALC -> "電卓"
             Mode.TIME -> if (pickedHour < 0) "時刻：何時？" else "時刻：${pickedHour}時 何分？"
             Mode.DATE -> null
             else -> null
@@ -430,48 +436,88 @@ class ToolPanelView(
     private var starMode = false
     private var emojiCategory = 0
 
+    /** 星をつけたあとなど作りなおすときに、見ていた場所に戻すためのスクロール位置。 */
+    private var emojiScrollY = 0
+
+    /**
+     * 絵文字と記号を、分類ごとの見出しつきで1本につなげて出す。上の分類ボタンを押すとそこへ飛び、
+     * スクロールすると今いる分類のボタンが光る。分類ボタンは1段目が絵文字、2段目が記号。
+     */
     private fun buildEmoji(): View {
         val favorites = favoriteEmojis()
         val column = LinearLayout(context).apply { orientation = VERTICAL }
-        // 分類の切り替え
-        val cats = LinearLayout(context).apply { orientation = HORIZONTAL }
-        EMOJI_SETS.forEachIndexed { i, (name, _) ->
-            cats.addView(
-                key(name, if (i == emojiCategory) accentFill else keyFill, sizeSp = 13f) {
-                    emojiCategory = i
-                    rebuild()
-                },
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) },
-            )
-        }
-        column.addView(
-            android.widget.HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(cats)
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(38f)),
-        )
-        if (starMode) column.addView(hint("タップした絵文字が、サブキーボードの😊に入ります（★はもう入っているもの）"))
-        val grid = LinearLayout(context).apply { orientation = VERTICAL }
-        val list = EMOJI_SETS[emojiCategory].second.split(' ').filter { it.isNotBlank() }
-        list.chunked(8).forEach { chunk ->
-            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
-            chunk.forEach { e ->
-                val fav = e in favorites
-                val fill = if (starMode && fav) accentFill else keyFill
-                row.addView(key(e, fill, sizeSp = if (e.length >= 2 && !Character.isSurrogate(e[0])) 15f else 22f) {
-                    if (starMode) {
-                        listener.onEmojiFavorite(e, !fav)
-                        rebuild()
-                    } else {
-                        listener.onToolText(e, 0, close = false)
-                    }
-                }.apply { setPadding(0, 0, 0, 0) }, cell(1f, dp(44f)))
+        val chips = ArrayList<TextView>()
+        val headers = ArrayList<View>()
+        val scroll = ScrollView(context)
+
+        fun highlight(index: Int) {
+            if (index == emojiCategory && chips.getOrNull(index)?.tag == true) return
+            emojiCategory = index
+            chips.forEachIndexed { i, chip ->
+                val on = i == index
+                chip.tag = on
+                chip.background = keyBackground(if (on) accentFill else keyFill)
+                chip.setTextColor(if (on) Color.WHITE else theme.labelColor)
             }
-            repeat(8 - chunk.size) { row.addView(View(context), cell(1f, dp(44f))) }
-            grid.addView(row)
         }
-        column.addView(ScrollView(context).apply { addView(grid) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        listOf(0 until EMOJI_COUNT, EMOJI_COUNT until EMOJI_SETS.size).forEach { range ->
+            val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (i in range) {
+                val chip = key(EMOJI_SETS[i].first, keyFill, sizeSp = 12f) {
+                    highlight(i)
+                    headers.getOrNull(i)?.let { h -> scroll.smoothScrollTo(0, h.top) }
+                }.apply { setPadding(dp(2f), 0, dp(2f), 0) }
+                chips += chip
+                line.addView(chip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(gap, gap, gap, gap) })
+            }
+            column.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, dp(32f)))
+        }
+        if (starMode) column.addView(hint("タップしたものが、サブキーボードの😊に入ります（色つきはもう入っているもの）"))
+
+        val grid = LinearLayout(context).apply { orientation = VERTICAL }
+        EMOJI_SETS.forEachIndexed { index, (name, items) ->
+            val header = label(name).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                alpha = 0.7f
+                setPadding(dp(6f), 0, 0, 0)
+            }
+            headers += header
+            grid.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(20f)))
+            items.split(' ').filter { it.isNotBlank() }.chunked(8).forEach { chunk ->
+                val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+                chunk.forEach { e ->
+                    val fav = e in favorites
+                    val fill = if (starMode && fav) accentFill else keyFill
+                    row.addView(key(e, fill, sizeSp = if (e.length >= 2 && !Character.isSurrogate(e[0])) 15f else 22f) {
+                        if (starMode) {
+                            listener.onEmojiFavorite(e, !fav)
+                            emojiScrollY = scroll.scrollY
+                            rebuild()
+                        } else {
+                            listener.onToolText(e, 0, close = false)
+                        }
+                    }.apply { setPadding(0, 0, 0, 0) }, cell(1f, dp(42f)))
+                }
+                repeat(8 - chunk.size) { row.addView(View(context), cell(1f, dp(42f))) }
+                grid.addView(row)
+            }
+        }
+        scroll.addView(grid)
+        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            emojiScrollY = y
+            // 今の位置より上にある、いちばん下の見出しの分類を光らせる
+            val current = headers.indexOfLast { it.top <= y + dp(4f) }.coerceAtLeast(0)
+            highlight(current)
+        }
+        val restore = emojiScrollY
+        scroll.post {
+            if (restore > 0) scroll.scrollTo(0, restore)
+            else headers.getOrNull(emojiCategory)?.let { scroll.scrollTo(0, it.top) }
+        }
+        highlight(emojiCategory)
+        column.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         return column
     }
 
@@ -565,6 +611,90 @@ class ToolPanelView(
             3 -> "$m/$d"
             else -> "${y}年${m}月${d}日($w)"
         }
+    }
+
+    // ---- 電卓 ----------------------------------------------------------------------------------
+
+    private var calcExpr = ""
+
+    private fun buildCalc(): View {
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        // 電卓メモ（計算の履歴）。タップで答えを入れる
+        val history = calcHistory()
+        val historyRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        if (history.isEmpty()) {
+            historyRow.addView(hint("「＝」で計算すると、ここに残ります（タップで答えを入力）"))
+        } else {
+            history.forEach { entry ->
+                historyRow.addView(key(entry, keyFill, sizeSp = 12f) {
+                    listener.onToolText(entry.substringAfterLast("= ").trim(), 0, close = false)
+                }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
+            }
+            historyRow.addView(key("消す", modifierFill, sizeSp = 12f) {
+                listener.onCalcClear()
+                rebuild()
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
+        }
+        column.addView(android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(historyRow)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(34f)))
+
+        // 式と、その時点の答え
+        val result = Calc.evaluate(calcExpr)
+        val display = TextView(context).apply {
+            text = if (calcExpr.isEmpty()) "0" else calcExpr + (result?.let { "\n= " + Calc.format(it) } ?: "")
+            setTextColor(theme.labelColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            maxLines = 2
+            setPadding(dp(10f), 0, dp(10f), 0)
+            background = keyBackground(ColorUtils.setAlphaComponent(theme.labelColor, 0x10))
+        }
+        column.addView(display, LayoutParams(LayoutParams.MATCH_PARENT, dp(52f)).apply { setMargins(gap, gap, gap, gap) })
+
+        fun press(k: String) {
+            when (k) {
+                "C" -> calcExpr = ""
+                "⌫" -> calcExpr = calcExpr.dropLast(1)
+                "=" -> {
+                    val r = Calc.evaluate(calcExpr) ?: return
+                    val answer = Calc.format(r)
+                    listener.onCalcSave("$calcExpr = $answer")
+                    calcExpr = answer
+                }
+                else -> calcExpr += k
+            }
+            rebuild()
+        }
+        val keys = listOf(
+            listOf("C", "(", ")", "÷"),
+            listOf("7", "8", "9", "×"),
+            listOf("4", "5", "6", "−"),
+            listOf("1", "2", "3", "+"),
+            listOf("0", ".", "⌫", "="),
+        )
+        val pad = LinearLayout(context).apply { orientation = VERTICAL }
+        keys.forEach { line ->
+            pad.addView(row(line.map { k ->
+                val fill = when {
+                    k == "=" -> accentFill
+                    k[0].isDigit() || k == "." -> keyFill
+                    else -> modifierFill
+                }
+                key(k, fill, sizeSp = 20f) { press(k) } to 1f
+            }), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        column.addView(pad, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(row(listOf(
+            key("答えを入れる", accentFill, sizeSp = 13f) {
+                Calc.evaluate(calcExpr)?.let { listener.onToolText(Calc.format(it), 0, close = true) }
+            } to 1f,
+            key("式＝答えを入れる", keyFill, sizeSp = 13f) {
+                Calc.evaluate(calcExpr)?.let { listener.onToolText("$calcExpr = ${Calc.format(it)}", 0, close = true) }
+            } to 1f,
+        )), LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)))
+        return column
     }
 
     // ---- 時刻 ----------------------------------------------------------------------------------
@@ -789,6 +919,8 @@ class ToolPanelView(
         private const val OPENERS = "（「『【［〔〈《(\"[{"
         private val WEEKDAYS = listOf("日", "月", "火", "水", "木", "金", "土")
         const val DATE_FORMATS = 5
+        /** [EMOJI_SETS] のうち、前から何個が絵文字か（残りは記号）。 */
+        const val EMOJI_COUNT = 6
         val EMOJI_SETS = listOf(
             "顔" to "😊 😆 🥰 😍 🤣 😂 🙂 😉 😌 🥺 😢 😭 😤 😡 😳 😱 🤔 🙄 😴 😪 🤤 😋 😎 🤗 🤭 🫢 🫠 😇 🥳 😅 😬 🙃 😮‍💨 🥹 😵‍💫 🤯",
             "ハート" to "❤️ 🧡 💛 💚 🩵 💙 💜 🤍 🖤 🤎 🩷 💕 💞 💓 💗 💖 💘 💝 ❣️ 💔 ♡ ♥️ 💌 💋",

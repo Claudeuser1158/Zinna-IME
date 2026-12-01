@@ -20,6 +20,7 @@ object ToolbarTools {
         Tool("emoji", "😊", "絵文字"),
         Tool("date", "📅", "日付"),
         Tool("time", "🕒", "時刻"),
+        Tool("calc", "🧮", "電卓（電卓メモつき）"),
         Tool("apps", "▦", "アプリの呼び出し"),
         Tool("undo", "↶", "元に戻す"),
         Tool("settings", "⚙", "設定"),
@@ -28,5 +29,5 @@ object ToolbarTools {
     fun find(id: String): Tool? = all.firstOrNull { it.id == id }
 
     /** 1段目と2段目。よく使うものを1段目に、たまに使うもの（日付・時刻など）は2段目の右に。 */
-    const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|linestart lineend home end copyall clearall apps date time"
+    const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|linestart lineend copyall clearall calc apps date time"
 }

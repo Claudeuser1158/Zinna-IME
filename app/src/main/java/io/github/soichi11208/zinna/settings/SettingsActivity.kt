@@ -530,12 +530,13 @@ private fun KeyboardCard() {
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "サブキーボードの英数が、かなと同じフリック配置に（ABCキー：タップでa・左b・上c）。右にテンキー",
-    "英数の右端に「円」「万円」「歳」",
-    "かなキーの左上は「↶」に戻した",
-    "「😊記号」キーで、絵文字と記号を分類ごとに選べる（かっこ・句読点・矢印・丸数字・図形・単位・数学）",
-    "ツールに「行頭」「行末」を追加、😊は外した（反映されないときは「ツールの並び」→「最初の並びに戻す」）",
-    "ツールのボタンをもう一度押すと、普通のキーボードに戻る",
+    "英数サブキーボード：押すと十字（真ん中＋4方向）のガイドが出る",
+    "😊記号：分類ボタンが1段目＝絵文字、2段目＝記号。スクロールでも移動でき、今いる分類が光る",
+    "🗒 下書き中もサブキーボードが出る",
+    "🧮 電卓（ツールの列の2段目）：計算すると電卓メモに残り、タップで答えを入力",
+    "前の何文字かだけ変換したあと、残りの候補が出るように",
+    "設定「文具箱」で、記号と絵文字の1段目・2段目を分けて決められる",
+    "ツールが反映されないときは「ツールの並び」→「最初の並びに戻す」",
 )
 
 @Composable
@@ -848,8 +849,12 @@ private fun StationeryCard() {
     val context = LocalContext.current
     val settings = remember { ImeSettings(context) }
     var phrases by remember { mutableStateOf(settings.phrases.joinToString("\n")) }
-    var symbols by remember { mutableStateOf(settings.stationerySymbols.joinToString(" ")) }
-    var emojis by remember { mutableStateOf(settings.favoriteEmojis.joinToString(" ")) }
+    val symRows = remember { settings.stationerySymbolRows }
+    val emoRows = remember { settings.favoriteEmojiRows }
+    var sym1 by remember { mutableStateOf(symRows.getOrElse(0) { emptyList() }.joinToString(" ")) }
+    var sym2 by remember { mutableStateOf(symRows.getOrElse(1) { emptyList() }.joinToString(" ")) }
+    var emo1 by remember { mutableStateOf(emoRows.getOrElse(0) { emptyList() }.joinToString(" ")) }
+    var emo2 by remember { mutableStateOf(emoRows.getOrElse(1) { emptyList() }.joinToString(" ")) }
     var saved by remember { mutableStateOf(false) }
     var barVisible by remember { mutableStateOf(settings.stationeryBarVisible) }
 
@@ -883,28 +888,25 @@ private fun StationeryCard() {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                 singleLine = false,
             )
-            Text("記号（スペースで区切る。（）のような2文字のかっこは間にカーソルが入ります）",
+            Text("記号（スペースで区切る。（）のような2文字のかっこは間にカーソルが入ります。2段目を空にすると半分ずつに分けます）",
                 style = MaterialTheme.typography.bodyLarge)
-            OutlinedTextField(
-                value = symbols,
-                onValueChange = { symbols = it; saved = false },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
-                singleLine = false,
-            )
+            OutlinedTextField(value = sym1, onValueChange = { sym1 = it; saved = false },
+                label = { Text("記号の1段目") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = sym2, onValueChange = { sym2 = it; saved = false },
+                label = { Text("記号の2段目") }, modifier = Modifier.fillMaxWidth())
             Text("よく使う絵文字（スペースで区切る。絵文字の一覧の「☆登録」からも足せます）",
                 style = MaterialTheme.typography.bodyLarge)
-            OutlinedTextField(
-                value = emojis,
-                onValueChange = { emojis = it; saved = false },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp),
-                singleLine = false,
-            )
+            OutlinedTextField(value = emo1, onValueChange = { emo1 = it; saved = false },
+                label = { Text("絵文字の1段目") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = emo2, onValueChange = { emo2 = it; saved = false },
+                label = { Text("絵文字の2段目") }, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         settings.phrases = phrases.split('\n')
-                        settings.stationerySymbols = symbols.split(' ', '\n')
-                        settings.favoriteEmojis = emojis.split(' ', '\n')
+                        fun items(t: String) = t.split(' ', '　', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+                        settings.stationerySymbolRows = listOf(items(sym1), items(sym2))
+                        settings.favoriteEmojiRows = listOf(items(emo1), items(emo2))
                         saved = true
                     },
                     modifier = Modifier.weight(1f),
@@ -912,8 +914,10 @@ private fun StationeryCard() {
                 OutlinedButton(
                     onClick = {
                         phrases = ImeSettings.DEFAULT_PHRASES
-                        symbols = ImeSettings.DEFAULT_SYMBOLS
-                        emojis = ImeSettings.DEFAULT_EMOJIS
+                        sym1 = ImeSettings.DEFAULT_SYMBOLS
+                        sym2 = ""
+                        emo1 = ImeSettings.DEFAULT_EMOJIS
+                        emo2 = ""
                         saved = false
                     },
                     modifier = Modifier.weight(1f),

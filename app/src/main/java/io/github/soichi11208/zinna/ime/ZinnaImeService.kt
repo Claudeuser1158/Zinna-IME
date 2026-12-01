@@ -254,9 +254,9 @@ class ZinnaImeService : InputMethodService() {
             context = this,
             theme = theme,
             haptics = settings.keyHaptics,
-            symbols = settings.stationerySymbols,
+            symbols = settings.stationerySymbolRows,
             phrases = settings.phrases,
-            emojis = settings.favoriteEmojis,
+            emojis = settings.favoriteEmojiRows,
             onText = { text, cursorBack -> toolListener.onToolText(text, cursorBack, close = false) },
             onBackspace = { handleBackspace() },
             onMoreEmoji = { openToolPanel(ToolPanelView.Mode.EMOJI) },
@@ -319,6 +319,7 @@ class ZinnaImeService : InputMethodService() {
             favoriteEmojis = { settings.favoriteEmojis },
             dateFormat = settings.dateFormat,
             memos = { settings.memos },
+            calcHistory = { settings.calcHistory },
         ).apply { visibility = View.GONE }
         root.addView(
             panel,
@@ -911,7 +912,12 @@ class ZinnaImeService : InputMethodService() {
         cancelZenzai()
         candidateView?.expanded = false
         if (candidate.id >= 0) {
-            render(session.selectCandidate(candidate.id))
+            val after = session.selectCandidate(candidate.id)
+            render(after)
+            // 前のほうだけ変換したあと、残りに候補が出ていなければ、残りを変換して候補を出す
+            if (after != null && after.hasComposition && after.candidates.isEmpty()) {
+                render(session.sendSpecialKey(KeyEvent.SpecialKey.SPACE))
+            }
             return
         }
         session.revert()
@@ -980,7 +986,7 @@ class ZinnaImeService : InputMethodService() {
         var height = keyboard.height.takeIf { it > 0 } ?: keyboard.measuredHeight
         // クリップボード・メモ・絵文字は、上のサブキーボードと候補の段の場所まで使って広く出す
         val full = mode == ToolPanelView.Mode.CLIPBOARD || mode == ToolPanelView.Mode.MEMO ||
-            mode == ToolPanelView.Mode.EMOJI
+            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC
         if (full) {
             stationeryBar?.takeIf { it.visibility == View.VISIBLE }?.let {
                 height += it.height
@@ -1023,6 +1029,7 @@ class ZinnaImeService : InputMethodService() {
             "clearall" -> clearAll()
             "apps" -> openToolPanel(ToolPanelView.Mode.APPS)
             "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
+            "calc" -> openToolPanel(ToolPanelView.Mode.CALC)
             "undo" -> render(session.undo())
             "settings" -> openSettings()
         }
@@ -1336,7 +1343,7 @@ class ZinnaImeService : InputMethodService() {
         }
         scratchConnection = ScratchConnection(view)
         scratchActive = true
-        stationeryBar?.visibility = View.GONE
+        // 下書きを開いている間も、サブキーボード（記号・英数など）はそのまま使えるようにする
         stripBox?.visibility = View.VISIBLE
         view.visibility = View.VISIBLE
         refreshScratch()
@@ -1459,6 +1466,14 @@ class ZinnaImeService : InputMethodService() {
             }
             settings.memos = listOf(text to false) + settings.memos
             return true
+        }
+
+        override fun onCalcSave(entry: String) {
+            settings.calcHistory = (listOf(entry) + settings.calcHistory).distinct().take(30)
+        }
+
+        override fun onCalcClear() {
+            settings.calcHistory = emptyList()
         }
 
         override fun onMemoToggle(index: Int) {

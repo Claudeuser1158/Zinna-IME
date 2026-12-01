@@ -261,8 +261,11 @@ class MozcSession(context: Context) {
         }
 
         val reading = preeditText.toString()
-        val raw = if (hasCandidateWindow()) {
+        val raw = if (hasCandidateWindow() && candidateWindow.candidateCount > 0) {
             candidateWindow.candidateList.map { Candidate(it.id, it.value) }
+        } else if (hasAllCandidateWords()) {
+            // 前のほうだけ確定したあとなど、候補の窓が来ないときは全候補の一覧から出す
+            allCandidateWords.candidatesList.map { Candidate(it.id, it.value) }
         } else {
             emptyList()
         }
