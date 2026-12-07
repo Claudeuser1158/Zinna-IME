@@ -417,6 +417,8 @@ private fun KeyboardCard() {
     var guide by remember { mutableStateOf(settings.flickGuideStyle) }
     var symbolAllDirections by remember { mutableStateOf(settings.showAllDirectionsOnSymbolPlane) }
     var heightScale by remember { mutableStateOf(settings.keyHeightScale) }
+    var barScale by remember { mutableStateOf(settings.barScale) }
+    var stripScale by remember { mutableStateOf(settings.stripScale) }
     var haptics by remember { mutableStateOf(settings.keyHaptics) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -524,19 +526,34 @@ private fun KeyboardCard() {
                 onValueChangeFinished = { settings.keyHeightScale = heightScale },
                 valueRange = ImeSettings.MIN_KEY_HEIGHT_SCALE..ImeSettings.MAX_KEY_HEIGHT_SCALE,
             )
+            Text(
+                "サブキーボードの大きさ  ${(barScale * 100).toInt()}%（高さと文字）",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Slider(
+                value = barScale,
+                onValueChange = { barScale = it },
+                onValueChangeFinished = { settings.barScale = barScale },
+                valueRange = 0.5f..1.2f,
+            )
+            Text(
+                "変換候補・ツールの段の高さ  ${(stripScale * 100).toInt()}%",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Slider(
+                value = stripScale,
+                onValueChange = { stripScale = it },
+                onValueChangeFinished = { settings.stripScale = stripScale },
+                valueRange = 0.6f..1.2f,
+            )
         }
     }
 }
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "英数サブキーボード：押すと十字（真ん中＋4方向）のガイドが出る",
-    "😊記号：分類ボタンが1段目＝絵文字、2段目＝記号。スクロールでも移動でき、今いる分類が光る",
-    "🗒 下書き中もサブキーボードが出る",
-    "🧮 電卓（ツールの列の2段目）：計算すると電卓メモに残り、タップで答えを入力",
-    "前の何文字かだけ変換したあと、残りの候補が出るように",
-    "設定「文具箱」で、記号と絵文字の1段目・2段目を分けて決められる",
-    "ツールが反映されないときは「ツールの並び」→「最初の並びに戻す」",
+    "サブキーボードを小さめ（72%）に。設定「キーボード」の「サブキーボードの大きさ」で高さと文字をいっしょに変えられる",
+    "「変換候補・ツールの段の高さ」も設定で変えられる（初期は85%）",
 )
 
 @Composable

@@ -237,7 +237,7 @@ class ZinnaImeService : InputMethodService() {
             }
         }
         val stripRows = if (settings.twoLineCandidates) 1.55f else 1f
-        val stripHeight = (theme.keyHeightDp * 0.8f * stripRows * resources.displayMetrics.density).toInt()
+        val stripHeight = (theme.keyHeightDp * 0.8f * stripRows * settings.stripScale * resources.displayMetrics.density).toInt()
         collapsedStripHeight = stripHeight
 
         val keyboard = FlickKeyboardView(this).apply {
@@ -249,7 +249,7 @@ class ZinnaImeService : InputMethodService() {
         }
 
         // サブキーボード → 変換候補（打っていないときはツールの列）→ キーボード の順
-        val barHeight = (StationeryBarView.HEIGHT_DP * resources.displayMetrics.density).toInt()
+        val barHeight = (StationeryBarView.HEIGHT_DP * settings.barScale * resources.displayMetrics.density).toInt()
         val bar = StationeryBarView(
             context = this,
             theme = theme,
@@ -260,6 +260,7 @@ class ZinnaImeService : InputMethodService() {
             onText = { text, cursorBack -> toolListener.onToolText(text, cursorBack, close = false) },
             onBackspace = { handleBackspace() },
             onMoreEmoji = { openToolPanel(ToolPanelView.Mode.EMOJI) },
+            textScale = settings.barScale,
         )
         // 英数タブのときは変換候補の段を隠して、その高さぶんサブキーボードを大きくする
         barHeightPx = barHeight

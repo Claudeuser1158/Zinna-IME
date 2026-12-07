@@ -34,6 +34,8 @@ class StationeryBarView(
     private val onBackspace: () -> Unit,
     /** 絵文字タブの「＋」。絵文字の一覧を開く。 */
     private val onMoreEmoji: () -> Unit,
+    /** 文字とボタンの大きさの倍率（設定の「サブキーボードの大きさ」）。 */
+    private val textScale: Float = 1f,
 ) : LinearLayout(context) {
 
     private enum class Tab(val title: String) { SYMBOLS("記号"), ALNUM("英数"), PHRASES("定型"), EMOJI("😊") }
@@ -63,7 +65,7 @@ class StationeryBarView(
     init {
         orientation = HORIZONTAL
         setPadding(gap, gap, gap, gap)
-        addView(tabs, LayoutParams(dp(76f), LayoutParams.MATCH_PARENT))
+        addView(tabs, LayoutParams(dp(76f * textScale.coerceAtLeast(0.75f)), LayoutParams.MATCH_PARENT))
         addView(rows, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         rebuild()
     }
@@ -184,7 +186,7 @@ class StationeryBarView(
             line.addView(
                 view,
                 LayoutParams(
-                    if (fixedWidth == null) LayoutParams.WRAP_CONTENT else dp(fixedWidth),
+                    if (fixedWidth == null) LayoutParams.WRAP_CONTENT else dp(fixedWidth * textScale.coerceAtLeast(0.7f)),
                     LayoutParams.MATCH_PARENT,
                 ).apply { setMargins(gap, gap, gap, gap) },
             )
@@ -210,16 +212,16 @@ class StationeryBarView(
             up = chars.getOrNull(2)?.let { cs(it.toString()) },
             right = chars.getOrNull(3)?.let { cs(it.toString()) },
             fill = keyFill, pressedFill = pressed, labelColor = theme.labelColor,
-            centerSp = 14f, face = if (upper) face.uppercase() else face, haptics = haptics,
+            centerSp = 14f * textScale, face = if (upper) face.uppercase() else face, haptics = haptics,
         ) { onText(it, 0) }
         fun key(c: String, l: String? = null, u: String? = null, r: String? = null, d: String? = null, fill: Int = keyFill, sp: Float = 17f) =
             MiniFlickKey(
                 context, center = c, left = l, up = u, right = r, down = d,
-                fill = fill, pressedFill = pressed, labelColor = theme.labelColor, centerSp = sp, haptics = haptics,
+                fill = fill, pressedFill = pressed, labelColor = theme.labelColor, centerSp = sp * textScale, haptics = haptics,
             ) { out -> onText(out, if (out == "()") 1 else 0) }
         fun action(label: String, fill: Int, onTap: () -> Unit) = MiniFlickKey(
             context, center = label, fill = fill, pressedFill = pressed, labelColor = theme.labelColor,
-            centerSp = 13f, haptics = haptics,
+            centerSp = 13f * textScale, haptics = haptics,
         ) { onTap() }
 
         val grid = listOf(
@@ -270,7 +272,7 @@ class StationeryBarView(
         TextView(context).apply {
             this.text = text
             setTextColor(if (fill == accentFill) Color.WHITE else theme.labelColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp * textScale)
             if (bold) typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
@@ -279,7 +281,7 @@ class StationeryBarView(
             // 幅が足りないときは文字を小さくして、全部見えるようにする（ABC が A だけにならないように）
             if (autoSize) {
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-                    this, 8, sizeSp.toInt().coerceAtLeast(9), 1, TypedValue.COMPLEX_UNIT_SP,
+                    this, 7, (sizeSp * textScale).toInt().coerceAtLeast(8), 1, TypedValue.COMPLEX_UNIT_SP,
                 )
             }
             background = GradientDrawable().apply {

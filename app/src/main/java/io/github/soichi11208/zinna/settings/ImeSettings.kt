@@ -230,6 +230,22 @@ class ImeSettings(context: Context) {
      * screen. Anyone who has already moved the slider keeps what they chose — this is only the
      * value for a setting nobody has touched.
      */
+    /** サブキーボード（記号・英数…の段）の高さと文字の大きさ。メインのキーを押しやすくするため、初期は小さめ。 */
+    var barScale: Float
+        get() = prefs.getFloat(KEY_BAR_SCALE, 0.72f)
+        set(value) {
+            prefs.edit().putFloat(KEY_BAR_SCALE, value.coerceIn(0.5f, 1.2f)).apply()
+            bumpRevision()
+        }
+
+    /** 変換候補・ツールの段の高さ。 */
+    var stripScale: Float
+        get() = prefs.getFloat(KEY_STRIP_SCALE, 0.85f)
+        set(value) {
+            prefs.edit().putFloat(KEY_STRIP_SCALE, value.coerceIn(0.6f, 1.2f)).apply()
+            bumpRevision()
+        }
+
     var keyHeightScale: Float
         get() = prefs.getFloat(KEY_HEIGHT_SCALE, DEFAULT_KEY_HEIGHT_SCALE)
         set(value) = prefs.edit()
@@ -344,6 +360,8 @@ class ImeSettings(context: Context) {
         private const val KEY_SCRATCH = "scratch_text"
         private const val KEY_TOOLBAR = "toolbar_rows"
         private const val KEY_CALC = "calc_history"
+        private const val KEY_BAR_SCALE = "bar_scale"
+        private const val KEY_STRIP_SCALE = "strip_scale"
         private const val KEY_CUSTOM_COLORS = "custom_colors"
         const val DEFAULT_CUSTOM_COLORS = "#E8F4EF,#FFFFFF,#2F4F44,#5FAF92"
         const val DEFAULT_EMOJIS = "😊 🥰 😆 🤣 😭 🥺 🙏 👍 👏 ✨ 🎉 💕 ❤️ ♡ 🙇‍♀️ 💦 ☕ 🌸"
