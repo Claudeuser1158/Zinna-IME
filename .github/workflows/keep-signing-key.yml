@@ -1,0 +1,36 @@
+# 署名用の鍵を GitHub のキャッシュで保管し、消えないように毎週さわっておくワークフロー。
+# キャッシュは7日使われないと消えるため、ここで定期的に取り出して延命する。
+# 鍵はこのワークフロー（main）だけが作る。ほかのブランチのビルドは、ここで作った鍵を借りて署名する。
+name: 署名の鍵を保つ
+
+on:
+  schedule:
+    - cron: '17 18 * * 0,3'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keep-signing-key.yml']
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 鍵を取り出す
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: ~/.zinna-signing
+          key: zinna-signing-v2
+      - name: なければ作る
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.zinna-signing
+          head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24 > ~/.zinna-signing/password
+          keytool -genkeypair -keystore ~/.zinna-signing/key.keystore \
+            -storepass "$(cat ~/.zinna-signing/password)" -keypass "$(cat ~/.zinna-signing/password)" \
+            -alias custom -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=zinna custom" > /dev/null
+          echo "::notice::署名用の鍵を新しく作りました"
