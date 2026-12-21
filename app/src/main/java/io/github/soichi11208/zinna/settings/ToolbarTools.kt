@@ -5,6 +5,9 @@ object ToolbarTools {
     data class Tool(val id: String, val icon: String, val name: String)
 
     val all = listOf(
+        Tool("alnum", "英数", "英数キーボード（フローティング）"),
+        Tool("symbol", "記号", "記号の一覧"),
+        Tool("phrase", "定型", "定型文"),
         Tool("clipboard", "📋", "クリップボード"),
         Tool("copy", "コピー", "選んだところをコピー"),
         Tool("paste", "貼付", "貼り付け"),
@@ -27,6 +30,9 @@ object ToolbarTools {
     )
 
     fun find(id: String): Tool? = all.firstOrNull { it.id == id }
+
+    /** v2（コンパクト版）の初期値：1段だけ。 */
+    const val V2_DEFAULT = "alnum emoji symbol phrase copy paste date edit calc settings|"
 
     /** 1段目と2段目。よく使うものを1段目に、たまに使うもの（日付・時刻など）は2段目の右に。 */
     const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|linestart lineend copyall clearall calc apps date time"

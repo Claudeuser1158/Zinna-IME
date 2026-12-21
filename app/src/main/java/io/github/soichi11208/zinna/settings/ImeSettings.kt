@@ -230,6 +230,56 @@ class ImeSettings(context: Context) {
      * screen. Anyone who has already moved the slider keeps what they chose — this is only the
      * value for a setting nobody has touched.
      */
+    /** 英数をフローティング（かなの上に浮かぶパネル）で出す。v2 の初期値はオン。 */
+    var floatingAlnum: Boolean
+        get() = prefs.getBoolean(KEY_FLOATING, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_FLOATING, value).apply()
+            bumpRevision()
+        }
+
+    /** 英数パネルの位置・大きさ・透明度・配列など。 */
+    var floatState: io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.State
+        get() = runCatching {
+            val o = org.json.JSONObject(prefs.getString(KEY_FLOAT_STATE, null) ?: "{}")
+            val d = io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.State()
+            io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.State(
+                layout = o.optString("layout", d.layout),
+                scale = o.optDouble("scale", d.scale.toDouble()).toFloat(),
+                alpha = o.optDouble("alpha", d.alpha.toDouble()).toFloat(),
+                x = o.optDouble("x", d.x.toDouble()).toFloat(),
+                y = o.optDouble("y", d.y.toDouble()).toFloat(),
+                pinned = o.optBoolean("pinned", d.pinned),
+                docked = o.optBoolean("docked", d.docked),
+                autoHide = o.optBoolean("autoHide", d.autoHide),
+            )
+        }.getOrDefault(io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.State())
+        set(v) = prefs.edit().putString(KEY_FLOAT_STATE, org.json.JSONObject()
+            .put("layout", v.layout).put("scale", v.scale.toDouble()).put("alpha", v.alpha.toDouble())
+            .put("x", v.x.toDouble()).put("y", v.y.toDouble()).put("pinned", v.pinned)
+            .put("docked", v.docked).put("autoHide", v.autoHide).toString()).apply()
+
+    /** 英数パネルを出していたか（ピン留め中なら次も出す）。 */
+    var floatVisible: Boolean
+        get() = prefs.getBoolean(KEY_FLOAT_VISIBLE, false)
+        set(value) = prefs.edit().putBoolean(KEY_FLOAT_VISIBLE, value).apply()
+
+    /**
+     * v2（コンパクト版）に初めて切り替えたときに一度だけ、見た目の初期値を合わせる。
+     * 登録した記号・絵文字・定型文・背景画像などのデータはそのまま残す。
+     */
+    fun migrateToV2IfNeeded() {
+        if (prefs.getBoolean(KEY_V2_DONE, false)) return
+        prefs.edit()
+            .putBoolean(KEY_STATIONERY_BAR, false)
+            .putBoolean(KEY_TWO_LINE, false)
+            .putString(KEY_TOOLBAR, ToolbarTools.V2_DEFAULT)
+            .putFloat(KEY_STRIP_SCALE, 1f)
+            .putBoolean(KEY_V2_DONE, true)
+            .apply()
+        bumpRevision()
+    }
+
     /** サブキーボード（記号・英数…の段）の高さと文字の大きさ。メインのキーを押しやすくするため、初期は小さめ。 */
     var barScale: Float
         get() = prefs.getFloat(KEY_BAR_SCALE, 0.72f)
@@ -361,6 +411,10 @@ class ImeSettings(context: Context) {
         private const val KEY_TOOLBAR = "toolbar_rows"
         private const val KEY_CALC = "calc_history"
         private const val KEY_BAR_SCALE = "bar_scale"
+        private const val KEY_FLOATING = "floating_alnum"
+        private const val KEY_FLOAT_STATE = "float_state"
+        private const val KEY_FLOAT_VISIBLE = "float_visible"
+        private const val KEY_V2_DONE = "v2_migrated"
         private const val KEY_STRIP_SCALE = "strip_scale"
         private const val KEY_CUSTOM_COLORS = "custom_colors"
         const val DEFAULT_CUSTOM_COLORS = "#E8F4EF,#FFFFFF,#2F4F44,#5FAF92"

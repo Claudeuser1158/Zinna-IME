@@ -436,6 +436,12 @@ class ToolPanelView(
     private var starMode = false
     private var emojiCategory = 0
 
+    /** 「記号」ボタンから開いたときは、記号の分類から見せる。 */
+    fun showSymbolsFirst() {
+        emojiCategory = EMOJI_COUNT
+        emojiScrollY = 0
+    }
+
     /** 星をつけたあとなど作りなおすときに、見ていた場所に戻すためのスクロール位置。 */
     private var emojiScrollY = 0
 

@@ -4,14 +4,14 @@ name: カスタム版をビルド
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2-redesign]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-custom
+  group: build-custom-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -116,17 +116,21 @@ jobs:
         id: apk
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "out/zinna-custom-${GITHUB_RUN_NUMBER}.apk"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then NAME="zinna-custom-${GITHUB_RUN_NUMBER}"; else NAME="zinna-v2-test-${GITHUB_RUN_NUMBER}"; fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "out/$NAME.apk"
           ls -la out
 
       - name: Releases に置く
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: custom-${{ github.run_number }}
-          name: zinna カスタム ${{ github.run_number }}
-          body: スマホでは下の zinna-custom-${{ github.run_number }}.apk をタップしてダウンロード → インストールしてください。
+          tag_name: ${{ github.ref_name == 'main' && 'custom' || 'v2-test' }}-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ github.ref_name == 'main' && 'zinna カスタム' || 'zinna v2 テスト版' }} ${{ github.run_number }}
+          body: スマホでは下の ${{ steps.apk.outputs.name }}.apk をタップしてダウンロード → インストールしてください。
           files: out/*.apk
-          make_latest: true
+          prerelease: ${{ github.ref_name != 'main' }}
+          make_latest: ${{ github.ref_name == 'main' }}
 
       # 失敗したときは、ログを ci-log ブランチに置いておく（スマホからでも中身を確認できるように）
       - name: 失敗したときのログを保存

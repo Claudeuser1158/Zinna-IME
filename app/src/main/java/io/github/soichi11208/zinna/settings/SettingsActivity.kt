@@ -418,6 +418,7 @@ private fun KeyboardCard() {
     var symbolAllDirections by remember { mutableStateOf(settings.showAllDirectionsOnSymbolPlane) }
     var heightScale by remember { mutableStateOf(settings.keyHeightScale) }
     var barScale by remember { mutableStateOf(settings.barScale) }
+    var floating by remember { mutableStateOf(settings.floatingAlnum) }
     var stripScale by remember { mutableStateOf(settings.stripScale) }
     var haptics by remember { mutableStateOf(settings.keyHaptics) }
 
@@ -526,6 +527,15 @@ private fun KeyboardCard() {
                 onValueChangeFinished = { settings.keyHeightScale = heightScale },
                 valueRange = ImeSettings.MIN_KEY_HEIGHT_SCALE..ImeSettings.MAX_KEY_HEIGHT_SCALE,
             )
+            SwitchRow(
+                "英数をフローティングで出す",
+                "「英数」を押すと、かなキーボードの上に英数パネルが浮かびます（QWERTY・テンキー・フリック）。" +
+                    "オフにすると、英数はサブキーボードの段に出ます",
+                floating,
+            ) {
+                floating = it
+                settings.floatingAlnum = it
+            }
             Text(
                 "サブキーボードの大きさ  ${(barScale * 100).toInt()}%（高さと文字）",
                 style = MaterialTheme.typography.bodyLarge,
@@ -552,8 +562,13 @@ private fun KeyboardCard() {
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "サブキーボードを小さめ（72%）に。設定「キーボード」の「サブキーボードの大きさ」で高さと文字をいっしょに変えられる",
-    "「変換候補・ツールの段の高さ」も設定で変えられる（初期は85%）",
+    "【v2テスト版】今までの版はそのまま残してあり、いつでも戻せます",
+    "かなキーボードをコンパクトに：記号・英数の段は最初はしまってあり、ツールは1段、候補も1行（▼でひろげる）",
+    "ツールバーの「英数」（またはかなキーの「英数」）で、英数パネルがかなキーボードの上に浮かぶ",
+    "英数パネル：ABC（QWERTY）・123（テンキー）・ﾌﾘｯｸ を切り替え。「⠿ 英数」をつまんで移動",
+    "英数パネルの「⋯」：大きさ（－＋）、透明度、左・中・右、上に固定（ドッキング）、自動収納",
+    "📌でピン留め：かなを打っても閉じない。＿で小さくたたむ、✕で閉じる。位置と大きさは覚える",
+    "ツールバーの並びは設定「ツールの並び」で変えられる（英数・記号・定型も追加）",
 )
 
 @Composable

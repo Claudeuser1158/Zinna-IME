@@ -154,6 +154,7 @@ class ZinnaImeService : InputMethodService() {
         super.onCreate()
         repository = LayoutRepository(this)
         settings = ImeSettings(this)
+        settings.migrateToV2IfNeeded()
         session = ConversionSession(this)
         zenzai = ZenzaiEngine(this) {
             Toast.makeText(this, "zenzai-plusの処理に失敗しました。かな入力は引き続き利用できます", Toast.LENGTH_LONG).show()
@@ -282,11 +283,7 @@ class ZinnaImeService : InputMethodService() {
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             ))
             // ツールは候補の段いっぱいに広げる（2段ならちょうど埋まる。1段なら真ん中に）
-            val toolbarHeight = if (settings.toolbarRows.count { it.isNotEmpty() } >= 2) {
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-            } else {
-                (TOOLBAR_HEIGHT_DP * resources.displayMetrics.density).toInt()
-            }
+            val toolbarHeight = android.widget.FrameLayout.LayoutParams.MATCH_PARENT
             addView(toolbar, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                 toolbarHeight,
@@ -333,7 +330,147 @@ class ZinnaImeService : InputMethodService() {
         keyboardView = keyboard
         builtFromRevision = settings.revision
         loaded?.let { session.applyInputStyle(it.inputStyle) }
-        return root
+        keyboardRoot = root
+        floatPanel = null
+        if (!settings.floatingAlnum) {
+            floatArea = null
+            return root
+        }
+        // キーボードの上に、英数パネルを浮かべるための透明な置き場所を足す。
+        // ここはタッチを素通りさせ（onComputeInsets）、アプリの画面も縮めない。
+        val area = android.widget.FrameLayout(this).apply { clipChildren = false }
+        floatArea = area
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            addView(area, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.AREA_HEIGHT_DP * resources.displayMetrics.density).toInt(),
+            ))
+            addView(root, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        // ピン留めしたまま閉じたパネルは、次に開いたときも出しておく
+        if (settings.floatState.pinned && settings.floatVisible) area.post { showFloating() }
+        return outer
+    }
+
+    // ---- 英数フローティング ---------------------------------------------------------------------
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        // キーボードを閉じたら、ピン留めしていない英数パネルもしまう
+        floatPanel?.let { p -> if (p.visibility == View.VISIBLE && !p.state.pinned) hideFloating() }
+    }
+
+    private var keyboardRoot: View? = null
+    private var floatArea: android.widget.FrameLayout? = null
+    private var floatPanel: io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel? = null
+    private var dragBase: Pair<Int, Int>? = null
+
+    private fun toggleFloating() {
+        if (floatArea == null) {
+            stationeryBar?.showAlnum()
+            return
+        }
+        if (floatPanel?.visibility == View.VISIBLE) hideFloating() else showFloating()
+    }
+
+    private fun showFloating() {
+        val area = floatArea ?: return
+        val panel = floatPanel ?: io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel(
+            this, theme, settings.keyHaptics, settings.floatState,
+            object : io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.Callbacks {
+                override fun onText(text: String) = toolListener.onToolText(text, 0, close = false)
+                override fun onBackspace() = handleBackspace()
+                override fun onEnter() = handleEnter()
+                override fun onClose() = hideFloating()
+                override fun onStateChanged(state: io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.State) {
+                    settings.floatState = state
+                    area.post { positionFloating() }
+                }
+            },
+        ).also { p ->
+            p.onDrag = { dx, dy, finished -> dragFloating(dx, dy, finished) }
+            area.addView(p, io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.layoutParams())
+            floatPanel = p
+        }
+        panel.visibility = View.VISIBLE
+        settings.floatVisible = true
+        area.post { positionFloating() }
+    }
+
+    private fun hideFloating() {
+        floatPanel?.visibility = View.GONE
+        settings.floatVisible = false
+        floatArea?.requestLayout()
+    }
+
+    /** 保存してある割合の位置に置く。ドッキング中は、かなキーボードのすぐ上に横いっぱいで置く。 */
+    private fun positionFloating() {
+        val area = floatArea ?: return
+        val panel = floatPanel ?: return
+        if (panel.visibility != View.VISIBLE || area.width == 0) return
+        val state = panel.state
+        val width = panel.panelWidth(area.width)
+        panel.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(area.height, View.MeasureSpec.AT_MOST),
+        )
+        val h = panel.measuredHeight
+        val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
+        lp.width = width
+        lp.leftMargin = if (state.docked) 0 else ((area.width - width) * state.x).toInt().coerceAtLeast(0)
+        lp.topMargin = if (state.docked) (area.height - h).coerceAtLeast(0) else ((area.height - h) * state.y).toInt().coerceAtLeast(0)
+        panel.layoutParams = lp
+    }
+
+    /** 見出しをつまんで動かす。離したら、置き場所に対する割合で位置を覚える。 */
+    private fun dragFloating(dx: Float, dy: Float, finished: Boolean) {
+        val area = floatArea ?: return
+        val panel = floatPanel ?: return
+        val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
+        if (dragBase == null) {
+            if (panel.state.docked) {
+                // つまんで動かしたら、ドッキングは外して自由に動かせるようにする
+                lp.width = (resources.displayMetrics.density * 300 * panel.state.scale).toInt().coerceAtMost(area.width)
+            }
+            dragBase = lp.leftMargin to lp.topMargin
+        }
+        val (bx, by) = dragBase ?: return
+        val w = lp.width.takeIf { it > 0 } ?: panel.width
+        val h = panel.height
+        lp.leftMargin = (bx + dx).toInt().coerceIn(0, (area.width - w).coerceAtLeast(0))
+        lp.topMargin = (by + dy).toInt().coerceIn(0, (area.height - h).coerceAtLeast(0))
+        panel.layoutParams = lp
+        if (finished) {
+            dragBase = null
+            val fx = if (area.width - w > 0) lp.leftMargin.toFloat() / (area.width - w) else 0.5f
+            val fy = if (area.height - h > 0) lp.topMargin.toFloat() / (area.height - h) else 1f
+            val next = panel.state.copy(docked = false, x = fx, y = fy)
+            settings.floatState = next
+            panel.setState(next)
+        }
+    }
+
+    override fun onComputeInsets(outInsets: android.inputmethodservice.InputMethodService.Insets) {
+        super.onComputeInsets(outInsets)
+        val area = floatArea ?: return
+        val kb = keyboardRoot ?: return
+        if (isFullscreenMode || !kb.isShown) return
+        val loc = IntArray(2)
+        kb.getLocationInWindow(loc)
+        val top = loc[1]
+        // アプリの画面はキーボードの上端まで。透明な置き場所の分は縮めない
+        outInsets.contentTopInsets = top
+        outInsets.visibleTopInsets = top
+        outInsets.touchableInsets = android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(loc[0], top, loc[0] + kb.width, top + kb.height)
+        floatPanel?.takeIf { it.visibility == View.VISIBLE && it.isShown }?.let { p ->
+            val pl = IntArray(2)
+            p.getLocationInWindow(pl)
+            outInsets.touchableRegion.op(pl[0], pl[1], pl[0] + p.width, pl[1] + p.height, android.graphics.Region.Op.UNION)
+        }
+        area.hashCode()
     }
 
     /**
@@ -463,6 +600,10 @@ class ZinnaImeService : InputMethodService() {
     private fun onKeyOutput(output: KeyOutput, key: KeySpec, direction: FlickDirection) {
         when (val action = output.action) {
             is KeyAction.Input -> {
+                // 自動収納：ピン留めしていない英数パネルは、かなを打ち始めたらしまう
+                floatPanel?.let { p ->
+                    if (p.visibility == View.VISIBLE && !p.state.pinned && p.state.autoHide) hideFloating()
+                }
                 refreshClientContext()
                 endTogglingIfRepeat(action.text)
                 render(session.sendText(action.text, output.label))
@@ -512,7 +653,7 @@ class ZinnaImeService : InputMethodService() {
                 "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
                 "clipboard" -> openToolPanel(ToolPanelView.Mode.CLIPBOARD)
                 "scratch" -> toggleScratch()
-                "alnum" -> stationeryBar?.showAlnum()
+                "alnum" -> toggleFloating()
                 else -> Log.w(TAG, "unknown tool ${action.name}")
             }
         }
@@ -1030,6 +1171,12 @@ class ZinnaImeService : InputMethodService() {
             "clearall" -> clearAll()
             "apps" -> openToolPanel(ToolPanelView.Mode.APPS)
             "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
+            "symbol" -> {
+                toolPanel?.showSymbolsFirst()
+                openToolPanel(ToolPanelView.Mode.EMOJI)
+            }
+            "phrase" -> openToolPanel(ToolPanelView.Mode.PHRASES)
+            "alnum" -> toggleFloating()
             "calc" -> openToolPanel(ToolPanelView.Mode.CALC)
             "undo" -> render(session.undo())
             "settings" -> openSettings()
