@@ -21,6 +21,10 @@ import android.util.Log
 class ClipboardHistory(private val limit: Int = LIMIT) {
 
     private val entries = ArrayDeque<String>()
+    private val times = HashMap<String, Long>()
+
+    /** コピーした時刻（このキーボードが気づいた時刻）。 */
+    fun timeOf(text: String): Long? = times[text]
 
     /** Most recent first. */
     fun items(): List<String> = entries.toList()
@@ -45,7 +49,8 @@ class ClipboardHistory(private val limit: Int = LIMIT) {
         // A re-copy of something already held moves it to the front instead of duplicating it.
         entries.remove(text)
         entries.addFirst(text)
-        while (entries.size > limit) entries.removeLast()
+        times[text] = System.currentTimeMillis()
+        while (entries.size > limit) times.remove(entries.removeLast())
         return true
     }
 

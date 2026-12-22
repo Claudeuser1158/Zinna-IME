@@ -184,12 +184,35 @@ class ImeSettings(context: Context) {
 
     /** 文具箱の定型文。1行に1つ。 */
     var phrases: List<String>
-        get() = (prefs.getString(KEY_PHRASES, null) ?: DEFAULT_PHRASES)
-            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        get() = phrasesRaw.split('\n').map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         set(value) {
             prefs.edit().putString(KEY_PHRASES, value.joinToString("\n")).apply()
             bumpRevision()
         }
+
+    /** 設定画面で編集する、見出し（# 仕事 など）も含めた定型文の全文。 */
+    val phrasesRaw: String
+        get() = prefs.getString(KEY_PHRASES, null) ?: DEFAULT_PHRASES
+
+    /** 「# 見出し」の行で分けた定型文。見出しより前のものは「その他」。 */
+    val phraseGroups: List<Pair<String, List<String>>>
+        get() {
+            val groups = LinkedHashMap<String, MutableList<String>>()
+            var current = "その他"
+            for (line in phrasesRaw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }) {
+                if (line.startsWith("#")) {
+                    current = line.trimStart('#').trim().ifEmpty { "その他" }
+                    continue
+                }
+                groups.getOrPut(current) { mutableListOf() }.add(line)
+            }
+            return groups.map { it.key to it.value.toList() }
+        }
+
+    /** ★をつけた定型文（「略称|本文」の行そのもの）。 */
+    var pinnedPhrases: List<String>
+        get() = (prefs.getString("pinned_phrases", null) ?: "").split('\n').filter { it.isNotEmpty() }
+        set(value) = prefs.edit().putString("pinned_phrases", value.joinToString("\n")).apply()
 
     /** 文具箱の記号。空白区切り。 */
     var stationerySymbols: List<String>
@@ -252,12 +275,14 @@ class ImeSettings(context: Context) {
                 pinned = o.optBoolean("pinned", d.pinned),
                 docked = o.optBoolean("docked", d.docked),
                 autoHide = o.optBoolean("autoHide", d.autoHide),
+                heightScale = o.optDouble("heightScale", d.heightScale.toDouble()).toFloat(),
             )
         }.getOrDefault(io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.State())
         set(v) = prefs.edit().putString(KEY_FLOAT_STATE, org.json.JSONObject()
             .put("layout", v.layout).put("scale", v.scale.toDouble()).put("alpha", v.alpha.toDouble())
             .put("x", v.x.toDouble()).put("y", v.y.toDouble()).put("pinned", v.pinned)
-            .put("docked", v.docked).put("autoHide", v.autoHide).toString()).apply()
+            .put("docked", v.docked).put("autoHide", v.autoHide)
+            .put("heightScale", v.heightScale.toDouble()).toString()).apply()
 
     /** 英数パネルを出していたか（ピン留め中なら次も出す）。 */
     var floatVisible: Boolean
@@ -283,6 +308,15 @@ class ImeSettings(context: Context) {
 
     /** v2 デザイン：キーをカード型に。英数パネルは勝手にしまわない。1回だけ。 */
     private fun migrateDesignIfNeeded() {
+        if (!prefs.getBoolean("v2_merge_emoji_done", false)) {
+            // 絵文字と記号は同じ一覧なので、ボタンは「絵文字」1つにまとめる
+            val rows = toolbarRows
+            if (rows.flatten().contains("emoji") && rows.flatten().contains("symbol")) {
+                toolbarRows = rows.map { r -> r.filter { it != "symbol" } }
+            }
+            prefs.edit().putBoolean("v2_merge_emoji_done", true).apply()
+            bumpRevision()
+        }
         if (prefs.getBoolean("v2_design_done", false)) return
         floatState = floatState.copy(autoHide = false)
         prefs.edit()

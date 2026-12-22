@@ -40,6 +40,8 @@ class FloatingAlnumPanel(
         val pinned: Boolean = false,
         val docked: Boolean = true,
         val autoHide: Boolean = false,
+        /** キーの高さの倍率（右下のつまみで上下に引っぱって変える）。 */
+        val heightScale: Float = 1f,
     )
 
     interface Callbacks {
@@ -116,7 +118,10 @@ class FloatingAlnumPanel(
             else -> qwerty()
         }
         inner.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(inner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val frame = FrameLayout(context)
+        frame.addView(inner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        frame.addView(resizeHandle(), FrameLayout.LayoutParams(dp(26f), dp(26f), Gravity.BOTTOM or Gravity.END))
+        addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     /** パネルの幅（ドッキング中は置き場所の幅いっぱい）。 */
@@ -191,7 +196,7 @@ class FloatingAlnumPanel(
             update(state.copy(pinned = !state.pinned))
             rebuild()
         }, LayoutParams(dp(34f), dp(30f)))
-        row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_open_in_full, showOptions) {
+        row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_tune, showOptions) {
             showOptions = !showOptions
             rebuild()
             callbacks.onStateChanged(state)
@@ -225,6 +230,46 @@ class FloatingAlnumPanel(
         setOnClickListener { action() }
     }
 
+    /** 右下のつまみ。左右に引っぱると幅、上下に引っぱるとキーの高さが変わる。 */
+    var onResize: ((widthScale: Float, heightScale: Float, finished: Boolean) -> Unit)? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun resizeHandle(): View = android.widget.ImageView(context).apply {
+        setImageResource(io.github.soichi11208.zinna.R.drawable.ic_ms_open_in_full)
+        rotation = 90f
+        imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        val pad = dp(5f)
+        setPadding(pad, pad, pad, pad)
+        background = GradientDrawable().apply {
+            cornerRadii = floatArrayOf(10 * density, 10 * density, 0f, 0f, 14 * density, 14 * density, 0f, 0f)
+            setColor(ColorUtils.setAlphaComponent(accent, 0xE6))
+        }
+        var downX = 0f
+        var downY = 0f
+        var startW = 0f
+        var startH = 0f
+        var baseScale = 1f
+        var baseHeight = 1f
+        setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    startW = this@FloatingAlnumPanel.width.toFloat().coerceAtLeast(1f)
+                    startH = this@FloatingAlnumPanel.height.toFloat().coerceAtLeast(1f)
+                    baseScale = if (state.docked) startW / dp(300f) else state.scale
+                    baseHeight = state.heightScale
+                }
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val ws = (baseScale * (startW + e.rawX - downX) / startW).coerceIn(0.6f, 2.5f)
+                    val hs = (baseHeight * (startH + e.rawY - downY) / startH).coerceIn(0.6f, 1.8f)
+                    onResize?.invoke(ws, hs, e.actionMasked != MotionEvent.ACTION_MOVE)
+                }
+            }
+            true
+        }
+    }
+
     /** 配列の切り替え（設定を開いたときの1段目）。 */
     private fun layoutChooser(): View {
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -245,8 +290,7 @@ class FloatingAlnumPanel(
             small(label, 11f, if (on) accent else modFill, textColor = if (on) Color.WHITE else null, action = action),
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(1f), dp(2f), dp(1f), dp(2f)) },
         )
-        opt("－") { update(state.copy(scale = (state.scale - 0.1f).coerceAtLeast(0.7f))); rebuild() }
-        opt("＋") { update(state.copy(scale = (state.scale + 0.1f).coerceAtMost(1.4f))); rebuild() }
+        opt("大きさ戻す") { update(state.copy(scale = 1f, heightScale = 1f)); rebuild() }
         opt("透${(state.alpha * 100).toInt()}") {
             val next = when {
                 state.alpha > 0.9f -> 0.8f
@@ -266,7 +310,7 @@ class FloatingAlnumPanel(
 
     // ---- 配列 ----------------------------------------------------------------------------------
 
-    private val keyHeight get() = dp(36f * state.scale)
+    private val keyHeight get() = dp(36f * state.heightScale)
 
     private fun keyRow(keys: List<Pair<View, Float>>): View {
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }

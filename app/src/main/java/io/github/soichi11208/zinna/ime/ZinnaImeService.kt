@@ -320,6 +320,9 @@ class ZinnaImeService : InputMethodService() {
             dateFormat = settings.dateFormat,
             memos = { settings.memos },
             calcHistory = { settings.calcHistory },
+            phraseGroups = settings.phraseGroups,
+            pinnedPhrases = { settings.pinnedPhrases },
+            clipTime = { clipboard.timeOf(it) },
         ).apply { visibility = View.GONE }
         root.addView(
             panel,
@@ -426,6 +429,7 @@ class ZinnaImeService : InputMethodService() {
             },
         ).also { p ->
             p.onDrag = { dx, dy, finished -> dragFloating(dx, dy, finished) }
+            p.onResize = { ws, hs, finished -> resizeFloating(ws, hs, finished) }
             area.addView(p, io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.layoutParams())
             floatPanel = p
         }
@@ -458,6 +462,26 @@ class ZinnaImeService : InputMethodService() {
             lp.leftMargin = if (state.docked) 0 else ((area.width - width) * state.x).toInt().coerceAtLeast(0)
             lp.topMargin = if (state.docked) (area.height - h).coerceAtLeast(0) else ((area.height - h) * state.y).toInt().coerceAtLeast(0)
             panel.layoutParams = lp
+        }
+    }
+
+    /** 右下のつまみで大きさを変える。引っぱっている間は幅だけ、離したらキーの高さも変える。 */
+    private fun resizeFloating(widthScale: Float, heightScale: Float, finished: Boolean) {
+        safely("resizeFloating") {
+            val area = floatArea ?: return@safely
+            val panel = floatPanel ?: return@safely
+            val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
+            val w = (resources.displayMetrics.density * 300 * widthScale).toInt().coerceIn(1, area.width.coerceAtLeast(1))
+            lp.width = w
+            lp.leftMargin = lp.leftMargin.coerceIn(0, (area.width - w).coerceAtLeast(0))
+            panel.layoutParams = lp
+            if (finished) {
+                val x = if (area.width - w > 0) lp.leftMargin.toFloat() / (area.width - w) else 0.5f
+                val y = if (panel.state.docked) 1f else panel.state.y
+                val next = panel.state.copy(scale = widthScale, heightScale = heightScale, docked = false, x = x, y = y)
+                settings.floatState = next
+                panel.post { safely("resizeSet") { panel.setState(next); positionFloating() } }
+            }
         }
     }
 
@@ -1176,7 +1200,7 @@ class ZinnaImeService : InputMethodService() {
         var height = keyboard.height.takeIf { it > 0 } ?: keyboard.measuredHeight
         // クリップボード・メモ・絵文字は、上のサブキーボードと候補の段の場所まで使って広く出す
         val full = mode == ToolPanelView.Mode.CLIPBOARD || mode == ToolPanelView.Mode.MEMO ||
-            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC || mode == ToolPanelView.Mode.DATE
+            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC || mode == ToolPanelView.Mode.DATE || mode == ToolPanelView.Mode.PHRASES
         if (full) {
             stationeryBar?.takeIf { it.visibility == View.VISIBLE }?.let {
                 height += it.height
@@ -1187,6 +1211,8 @@ class ZinnaImeService : InputMethodService() {
                 it.visibility = View.GONE
             }
         }
+        // 広く使うパネルは、キーボードが低めでもつぶれないよう最低の高さをとる
+        if (full) height = height.coerceAtLeast((320 * resources.displayMetrics.density).toInt())
         (panel.layoutParams as? LinearLayout.LayoutParams)?.let {
             it.height = if (height > 0) height else LinearLayout.LayoutParams.WRAP_CONTENT
             panel.layoutParams = it
@@ -1678,6 +1704,13 @@ class ZinnaImeService : InputMethodService() {
 
         override fun onClipDelete(text: String, pinned: Boolean) {
             if (pinned) settings.pinnedClips = settings.pinnedClips - text else clipboard.remove(text)
+        }
+
+        override fun onPhrasePin(line: String, pin: Boolean) {
+            val current = settings.pinnedPhrases.toMutableList()
+            current.remove(line)
+            if (pin) current.add(line)
+            settings.pinnedPhrases = current
         }
 
         override fun onEmojiFavorite(emoji: String, add: Boolean) {

@@ -602,13 +602,13 @@ private fun CrashCard() {
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
+    "電卓：キーがつぶれないように。右の列に「答えを入れる」「式＝答え」「税込10%・8%」",
+    "絵文字と記号のボタンを1つに（ツールの「絵・記号」）。分類ボタンは横にすべらせられる",
+    "英数パネル：見出しの設定ボタンは ⚙（つまみの形）に。右下の三角のつまみを引っぱると、左右で幅・上下でキーの高さが自由に変わる。⚙の「大きさ戻す」で元どおり",
+    "定型文：タブで分けて、略称（太字）と本文のカード。📌で「★よく使う」タブに入る。設定で「# 仕事」のような見出しの行を入れるとタブになる",
+    "クリップボード：いちばん上に「最新の内容を貼り付け」。固定済み・最近のコピー（○分前つき）の一覧。📌か長押しで固定",
     "英数パネルが動ける高さを、設定「キーボード」のスライダーで変えられる（200〜600dp）",
-    "英数パネルをかなキーボードに近づけたときに、キーボードごと消えないように対策（止まったときは、この画面の一番上に記録が出ます）",
-    "絵文字・記号の一覧：いちばん上に「★お気に入り」と「よく使う記号」。ツールの「絵文字」はここから開く",
-    "絵文字・記号を長押しすると、お気に入りに入れる／外す",
-    "日付：大きな日付の左右（＜＞）で1日ずつ、昨日・今日・明日・明後日。いろいろな書き方をタップで入力",
-    "日付の下に時刻も：今の時刻（21:56・21時56分・午後9時56分）と、日付＋時刻。「時刻を選ぶ」で好きな時刻",
-    "テキスト編集：「コピー」「切り取り」が「コ…」「切…」と切れないように",
+    "日付・時刻：大きな日付の＜＞、昨日〜明後日、いろいろな書き方と今の時刻をタップで入力",
 )
 
 @Composable
@@ -920,7 +920,7 @@ private fun AppLinksCard() {
 private fun StationeryCard() {
     val context = LocalContext.current
     val settings = remember { ImeSettings(context) }
-    var phrases by remember { mutableStateOf(settings.phrases.joinToString("\n")) }
+    var phrases by remember { mutableStateOf(settings.phrasesRaw) }
     val symRows = remember { settings.stationerySymbolRows }
     val emoRows = remember { settings.favoriteEmojiRows }
     var sym1 by remember { mutableStateOf(symRows.getOrElse(0) { emptyList() }.joinToString(" ")) }
@@ -954,6 +954,8 @@ private fun StationeryCard() {
                 )
             }
             Text("定型文（1行に1つ。「略称|本文」と書くと、ボタンには略称だけが出ます）", style = MaterialTheme.typography.bodyLarge)
+            Text("「# AI」「# 仕事」のように # で始まる行を入れると、その下の定型文がそのタブにまとまります",
+                style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(
                 value = phrases,
                 onValueChange = { phrases = it; saved = false },

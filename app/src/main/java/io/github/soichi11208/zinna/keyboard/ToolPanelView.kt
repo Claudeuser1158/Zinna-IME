@@ -47,6 +47,12 @@ class ToolPanelView(
     private val memos: () -> List<Pair<String, Boolean>> = { emptyList() },
     /** 電卓メモ（「式 = 答え」の履歴、新しい順）。 */
     private val calcHistory: () -> List<String> = { emptyList() },
+    /** 見出しごとに分けた定型文。 */
+    private val phraseGroups: List<Pair<String, List<String>>> = emptyList(),
+    /** ★をつけた定型文。 */
+    private val pinnedPhrases: () -> List<String> = { emptyList() },
+    /** クリップボードの各文をコピーした時刻。 */
+    private val clipTime: (String) -> Long? = { null },
 ) : LinearLayout(context) {
 
     interface Listener {
@@ -70,6 +76,7 @@ class ToolPanelView(
         fun onMemoDelete(index: Int) {}
         fun onCalcSave(entry: String) {}
         fun onCalcClear() {}
+        fun onPhrasePin(line: String, pin: Boolean) {}
     }
 
     enum class EditCommand { LEFT, RIGHT, UP, DOWN, LINE_START, LINE_END, SELECT_ALL, COPY, CUT, PASTE, BACKSPACE }
@@ -267,23 +274,103 @@ class ToolPanelView(
 
     // ---- 定型文 -------------------------------------------------------------------------------
 
+    /** 定型文で選んでいるタブ。null は最初に開いたとき（★があれば★、なければ「すべて」）。 */
+    private var phraseTab: String? = null
+
+    /** 見本の形：上にタブ、下に「略称（太字）と本文」のカード。右の📌で★（よく使う）に入れる。 */
     private fun buildPhrases(): View {
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        val pinned = pinnedPhrases()
+        val groups = phraseGroups.ifEmpty { listOf("その他" to phrases) }
+        val tabs = buildList {
+            if (pinned.isNotEmpty()) add("★よく使う")
+            add("すべて")
+            if (groups.size > 1 || groups.firstOrNull()?.first != "その他") groups.forEach { add(it.first) }
+        }
+        val tab = phraseTab?.takeIf { it in tabs } ?: tabs.first()
+        phraseTab = tab
+        val tabRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        tabs.forEach { name ->
+            val on = name == tab
+            tabRow.addView(key(name, if (on) accentFill else keyFill, sizeSp = 13f, bold = on) {
+                phraseTab = name
+                rebuild()
+            }.apply { setPadding(dp(14f), 0, dp(14f), 0) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
+                setMargins(gap, gap, gap, gap)
+            })
+        }
+        column.addView(android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabRow)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(38f)))
+
+        val items = when (tab) {
+            "★よく使う" -> pinned
+            "すべて" -> groups.flatMap { it.second }
+            else -> groups.firstOrNull { it.first == tab }?.second.orEmpty()
+        }
         val list = LinearLayout(context).apply { orientation = VERTICAL }
-        if (phrases.isEmpty()) {
-            list.addView(label("設定アプリの「文具箱」で定型文を登録できます"), cell(1f, dp(56f)))
+        if (items.isEmpty()) {
+            list.addView(hint("設定の「文具箱」で定型文を登録できます。「# 仕事」のような見出しの行でタブに分けられます"))
         }
-        for (p in phrases) {
-            val body = p.substringAfter('|')
-            list.addView(
-                key(body, keyFill, sizeSp = 16f, gravity = Gravity.CENTER_VERTICAL or Gravity.START) {
+        for (line in items) {
+            val title = if ('|' in line) line.substringBefore('|') else ""
+            val body = line.substringAfter('|')
+            val isPinned = line in pinned
+            val card = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = keyBackground(keyFill)
+                setOnClickListener {
+                    if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     listener.onToolText(body, 0, close = true)
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(50f)).apply { setMargins(gap, gap, gap, gap) },
-            )
+                }
+            }
+            val texts = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
+            }
+            if (title.isNotEmpty()) texts.addView(TextView(context).apply {
+                text = title
+                setTextColor(theme.labelColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+                isSingleLine = true
+            })
+            texts.addView(TextView(context).apply {
+                text = body
+                setTextColor(if (title.isEmpty()) theme.labelColor else ColorUtils.setAlphaComponent(theme.labelColor, 0xB3))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (title.isEmpty()) 15f else 13f)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            card.addView(texts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(pinButton(isPinned) {
+                listener.onPhrasePin(line, !isPinned)
+                rebuild()
+            }, LayoutParams(dp(44f), dp(44f)))
+            list.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(gap, gap, gap, gap) })
         }
-        return ScrollView(context).apply {
+        column.addView(ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(list)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        return column
+    }
+
+    /** 右はしのピン。★／固定済みは塗りつぶし。 */
+    private fun pinButton(on: Boolean, action: () -> Unit) = android.widget.ImageView(context).apply {
+        setImageResource(io.github.soichi11208.zinna.R.drawable.ic_ms_keep)
+        imageTintList = android.content.res.ColorStateList.valueOf(if (on) accentFill else ColorUtils.setAlphaComponent(theme.labelColor, 0x99))
+        val pad = dp(11f)
+        setPadding(pad, pad, pad, pad)
+        if (on) background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(ColorUtils.setAlphaComponent(accentFill, 0x30))
+        }
+        setOnClickListener {
+            if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            action()
         }
     }
 
@@ -339,38 +426,58 @@ class ToolPanelView(
     /** クリップボードの「✎」がオンのとき、カードに固定・削除のボタンを出す。 */
     private var clipEditing = false
 
-    /** Gboard と同じ形：2列のカード。上が「固定済み」、下が「最近」。長押しで固定／解除。 */
+    /** 見本の形：いちばん上に「最新の内容を貼り付け」、その下に固定済みと最近のコピーの一覧。 */
     private fun buildClipboard(): View {
-        val list = LinearLayout(context).apply { orientation = VERTICAL }
+        val list = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(gap, 0, gap, gap)
+        }
         val pinned = pinnedClips()
-        val history = clipHistory().filter { it !in pinned }
+        val all = clipHistory()
+        val history = all.filter { it !in pinned }
         fun section(title: String) = list.addView(
             label(title).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 alpha = 0.75f
-                setPadding(dp(6f), 0, 0, 0)
+                setPadding(dp(6f), dp(4f), 0, 0)
             },
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(22f)),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(26f)),
         )
-        fun grid(items: List<String>, isPinned: Boolean) {
-            items.chunked(2).forEach { pair ->
-                val row = LinearLayout(context).apply { orientation = HORIZONTAL }
-                pair.forEach { row.addView(clipCard(it, isPinned), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(gap, gap, gap, gap) }) }
-                if (pair.size == 1) row.addView(View(context), LayoutParams(0, 1, 1f))
-                list.addView(row)
+        all.firstOrNull()?.let { latest ->
+            val big = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = keyBackground(accentFill)
+                setPadding(dp(14f), 0, dp(14f), 0)
+                setOnClickListener {
+                    if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    listener.onToolText(latest, 0, close = true)
+                }
+                addView(android.widget.ImageView(context).apply {
+                    setImageResource(io.github.soichi11208.zinna.R.drawable.ic_ms_content_paste_go)
+                    imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                }, LayoutParams(dp(22f), dp(22f)))
+                addView(TextView(context).apply {
+                    text = "最新の内容を貼り付け"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(10f), 0, 0, 0)
+                })
             }
+            list.addView(big, LayoutParams(LayoutParams.MATCH_PARENT, dp(50f)).apply { setMargins(gap, gap, gap, gap) })
         }
         if (pinned.isEmpty() && history.isEmpty()) {
-            list.addView(hint("コピーした文がここに並びます。長押しで固定（ずっと残す）"))
+            list.addView(hint("コピーした文がここに並びます。📌で固定するとずっと残ります"))
         }
         if (pinned.isNotEmpty()) {
-            section("📌 固定済み")
-            grid(pinned, true)
+            section("固定済み")
+            pinned.forEach { list.addView(clipRow(it, true)) }
         }
         if (history.isNotEmpty()) {
-            section("最近")
-            grid(history, false)
+            section("最近のコピー")
+            history.forEach { list.addView(clipRow(it, false)) }
         }
         return ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
@@ -378,19 +485,29 @@ class ToolPanelView(
         }
     }
 
-    private fun clipCard(text: String, pinned: Boolean): View {
-        val card = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = keyBackground(keyFill)
+    private fun ago(time: Long?): String? {
+        time ?: return null
+        val min = ((System.currentTimeMillis() - time) / 60_000).toInt()
+        return when {
+            min < 1 -> "たった今"
+            min < 60 -> "${min}分前"
+            min < 60 * 24 -> "${min / 60}時間前"
+            else -> "${min / 60 / 24}日前"
         }
-        val body = TextView(context).apply {
-            this.text = text.trim()
-            setTextColor(theme.labelColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            maxLines = 4
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-            minHeight = dp(56f)
+    }
+
+    private fun hint(text: String) = label(text).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        alpha = 0.65f
+        setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+    }
+
+    /** 1件ぶん。本文（2行まで）と何分前か。タップで入力、右の📌で固定／解除、長押しでも固定。 */
+    private fun clipRow(text: String, pinned: Boolean): View {
+        val card = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = keyBackground(keyFill)
             setOnClickListener {
                 if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 listener.onToolText(text, 0, close = true)
@@ -403,52 +520,37 @@ class ToolPanelView(
                 true
             }
         }
-        card.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        if (clipEditing) {
-            card.addView(row(listOf(
-                key(if (pinned) "固定を外す" else "📌 固定", modifierFill, sizeSp = 12f) {
-                    listener.onClipPin(text, !pinned)
-                    rebuild()
-                } to 1f,
-                key("✕ 削除", modifierFill, sizeSp = 12f) {
-                    listener.onClipDelete(text, pinned)
-                    rebuild()
-                } to 1f,
-            )), LayoutParams(LayoutParams.MATCH_PARENT, dp(32f)))
+        val texts = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
         }
-        return card
-    }
-
-    private fun hint(text: String) = label(text).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        alpha = 0.65f
-        setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-    }
-
-    /** 1件ぶん。本文（2行まで）をタップで入力、右のボタンでピン留め／解除。 */
-    private fun clipRow(text: String, pinned: Boolean): View {
-        val body = TextView(context).apply {
+        texts.addView(TextView(context).apply {
             this.text = text.trim()
             setTextColor(theme.labelColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12f), dp(8f), dp(8f), dp(8f))
-            background = keyBackground(keyFill)
-            setOnClickListener {
-                if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                listener.onToolText(text, 0, close = true)
-            }
+        })
+        if (!pinned) ago(clipTime(text))?.let { a ->
+            texts.addView(TextView(context).apply {
+                this.text = a
+                setTextColor(ColorUtils.setAlphaComponent(theme.labelColor, 0x99))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            })
         }
-        val pin = key(if (pinned) "外す" else "📌", if (pinned) modifierFill else keyFill, sizeSp = 14f) {
+        card.addView(texts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        if (clipEditing) {
+            card.addView(key("✕", modifierFill, sizeSp = 14f) {
+                listener.onClipDelete(text, pinned)
+                rebuild()
+            }.apply { setPadding(0, 0, 0, 0) }, LayoutParams(dp(40f), dp(40f)).apply { setMargins(gap, gap, gap, gap) })
+        }
+        card.addView(pinButton(pinned) {
             listener.onClipPin(text, !pinned)
             rebuild()
-        }
+        }, LayoutParams(dp(44f), dp(44f)))
         return LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            addView(body, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(gap, gap, gap, gap) })
-            addView(pin, LayoutParams(dp(56f), LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
+            addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(gap, gap, gap, gap) })
         }
     }
 
@@ -504,19 +606,22 @@ class ToolPanelView(
             }
         }
 
-        // 分類ボタン：1段目は お気に入り＋絵文字、2段目は 記号
+        // 分類ボタン：1段目は お気に入り＋絵文字、2段目は 記号。どちらも横にすべらせられる
         listOf(0 until emojiEnd, emojiEnd until sets.size).forEach { range ->
             val line = LinearLayout(context).apply { orientation = HORIZONTAL }
             for (i in range) {
-                val name = sets[i].first.let { if (it == "★お気に入り") "★" else if (it == "よく使う記号") "よく使う" else it }
+                val name = sets[i].first.let { if (it == "★お気に入り") "★お気に入り" else if (it == "よく使う記号") "よく使う記号" else it }
                 val chip = key(name, keyFill, sizeSp = 12f) {
                     highlight(i)
                     headers.getOrNull(i)?.let { h -> scroll.smoothScrollTo(0, h.top) }
-                }.apply { setPadding(dp(2f), 0, dp(2f), 0) }
+                }.apply { setPadding(dp(12f), 0, dp(12f), 0) }
                 chips += chip
-                line.addView(chip, LayoutParams(0, LayoutParams.MATCH_PARENT, if (name.length >= 4) 1.4f else 1f).apply { setMargins(gap, gap, gap, gap) })
+                line.addView(chip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
             }
-            column.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, dp(32f)))
+            column.addView(android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(line)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(34f)))
         }
         if (starMode) column.addView(hint("タップで★お気に入りに入れる／外す（色つきは入っているもの）。長押しでも同じことができます"))
 
@@ -771,12 +876,10 @@ class ToolPanelView(
 
     private fun buildCalc(): View {
         val column = LinearLayout(context).apply { orientation = VERTICAL }
-        // 電卓メモ（計算の履歴）。タップで答えを入れる
+        // 電卓メモ（計算の履歴）。あるときだけ出す。タップで答えを入れる
         val history = calcHistory()
-        val historyRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        if (history.isEmpty()) {
-            historyRow.addView(hint("「＝」で計算すると、ここに残ります（タップで答えを入力）"))
-        } else {
+        if (history.isNotEmpty()) {
+            val historyRow = LinearLayout(context).apply { orientation = HORIZONTAL }
             history.forEach { entry ->
                 historyRow.addView(key(entry, keyFill, sizeSp = 12f) {
                     listener.onToolText(entry.substringAfterLast("= ").trim(), 0, close = false)
@@ -786,24 +889,25 @@ class ToolPanelView(
                 listener.onCalcClear()
                 rebuild()
             }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { setMargins(gap, gap, gap, gap) })
+            column.addView(android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(historyRow)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, dp(32f)))
         }
-        column.addView(android.widget.HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(historyRow)
-        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(34f)))
 
-        // 式と、その時点の答え
+        // 式と、その時点の答え（1行に）
         val result = Calc.evaluate(calcExpr)
         val display = TextView(context).apply {
-            text = if (calcExpr.isEmpty()) "0" else calcExpr + (result?.let { "\n= " + Calc.format(it) } ?: "")
+            text = if (calcExpr.isEmpty()) "0" else calcExpr + (result?.let { "  = " + Calc.format(it) } ?: "")
             setTextColor(theme.labelColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            maxLines = 2
-            setPadding(dp(10f), 0, dp(10f), 0)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.START
+            setPadding(dp(12f), 0, dp(12f), 0)
             background = keyBackground(ColorUtils.setAlphaComponent(theme.labelColor, 0x10))
         }
-        column.addView(display, LayoutParams(LayoutParams.MATCH_PARENT, dp(52f)).apply { setMargins(gap, gap, gap, gap) })
+        column.addView(display, LayoutParams(LayoutParams.MATCH_PARENT, dp(46f)).apply { setMargins(gap, gap, gap, gap) })
 
         fun press(k: String) {
             when (k) {
@@ -819,6 +923,14 @@ class ToolPanelView(
             }
             rebuild()
         }
+        fun calcKey(k: String): View {
+            val fill = when {
+                k == "=" -> accentFill
+                k[0].isDigit() || k == "." -> keyFill
+                else -> modifierFill
+            }
+            return key(k, fill, sizeSp = 20f) { press(k) }.apply { setPadding(0, 0, 0, 0) }
+        }
         val keys = listOf(
             listOf("C", "(", ")", "÷"),
             listOf("7", "8", "9", "×"),
@@ -826,26 +938,30 @@ class ToolPanelView(
             listOf("1", "2", "3", "+"),
             listOf("0", ".", "⌫", "="),
         )
+        // 左：数字と記号の4列。右：入れるボタンの1列
         val pad = LinearLayout(context).apply { orientation = VERTICAL }
         keys.forEach { line ->
-            pad.addView(row(line.map { k ->
-                val fill = when {
-                    k == "=" -> accentFill
-                    k[0].isDigit() || k == "." -> keyFill
-                    else -> modifierFill
-                }
-                key(k, fill, sizeSp = 20f) { press(k) } to 1f
-            }), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            pad.addView(row(line.map { calcKey(it) to 1f }), LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        column.addView(pad, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        column.addView(row(listOf(
-            key("答えを入れる", accentFill, sizeSp = 13f) {
-                Calc.evaluate(calcExpr)?.let { listener.onToolText(Calc.format(it), 0, close = true) }
-            } to 1f,
-            key("式＝答えを入れる", keyFill, sizeSp = 13f) {
-                Calc.evaluate(calcExpr)?.let { listener.onToolText("$calcExpr = ${Calc.format(it)}", 0, close = true) }
-            } to 1f,
-        )), LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)))
+        val side = LinearLayout(context).apply { orientation = VERTICAL }
+        side.addView(key("答えを\n入れる", accentFill, sizeSp = 13f) {
+            Calc.evaluate(calcExpr)?.let { listener.onToolText(Calc.format(it), 0, close = true) }
+        }.apply { maxLines = 2; setPadding(0, 0, 0, 0) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1.5f).apply { setMargins(gap, gap, gap, gap) })
+        side.addView(key("式＝答え\nを入れる", keyFill, sizeSp = 12f) {
+            Calc.evaluate(calcExpr)?.let { listener.onToolText("$calcExpr = ${Calc.format(it)}", 0, close = true) }
+        }.apply { maxLines = 2; setPadding(0, 0, 0, 0) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1.5f).apply { setMargins(gap, gap, gap, gap) })
+        side.addView(key("税込10%", modifierFill, sizeSp = 12f) {
+            if (calcExpr.isNotEmpty()) { calcExpr = "($calcExpr)×1.1"; rebuild() }
+        }.apply { setPadding(0, 0, 0, 0) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { setMargins(gap, gap, gap, gap) })
+        side.addView(key("税込8%", modifierFill, sizeSp = 12f) {
+            if (calcExpr.isNotEmpty()) { calcExpr = "($calcExpr)×1.08"; rebuild() }
+        }.apply { setPadding(0, 0, 0, 0) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { setMargins(gap, gap, gap, gap) })
+        val body = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            addView(pad, LayoutParams(0, LayoutParams.MATCH_PARENT, 4f))
+            addView(side, LayoutParams(0, LayoutParams.MATCH_PARENT, 1.25f))
+        }
+        column.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         return column
     }
 

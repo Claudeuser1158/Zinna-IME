@@ -22,7 +22,7 @@ object ToolbarTools {
         Tool("end", "⇥", "入力欄の末尾へ"),
         Tool("copyall", "全コピー", "全部コピー"),
         Tool("clearall", "全消し", "全部消す"),
-        Tool("emoji", "😊", "絵文字"),
+        Tool("emoji", "😊", "絵文字・記号（お気に入りから）"),
         Tool("date", "📅", "日付"),
         Tool("time", "🕒", "時刻"),
         Tool("calc", "🧮", "電卓（電卓メモつき）"),
@@ -50,7 +50,7 @@ object ToolbarTools {
         "end" -> R.drawable.ic_ms_vertical_align_bottom to "末尾"
         "copyall" -> R.drawable.ic_ms_select_all to "全コピー"
         "clearall" -> R.drawable.ic_ms_delete_sweep to "全消し"
-        "emoji" -> R.drawable.ic_ms_sentiment_satisfied to "絵文字"
+        "emoji" -> R.drawable.ic_ms_sentiment_satisfied to "絵・記号"
         "date" -> R.drawable.ic_ms_calendar_month to "日付"
         "time" -> R.drawable.ic_ms_schedule to "時刻"
         "calc" -> R.drawable.ic_ms_calculate to "電卓"
@@ -61,7 +61,7 @@ object ToolbarTools {
     }
 
     /** v2（コンパクト版）の初期値：1段だけ。 */
-    const val V2_DEFAULT = "alnum emoji symbol phrase copy paste date edit calc settings|"
+    const val V2_DEFAULT = "alnum emoji phrase clipboard copy paste date edit calc settings|"
 
     /** 1段目と2段目。よく使うものを1段目に、たまに使うもの（日付・時刻など）は2段目の右に。 */
     const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|linestart lineend copyall clearall calc apps date time"
