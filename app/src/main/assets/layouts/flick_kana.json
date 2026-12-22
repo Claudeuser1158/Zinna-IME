@@ -148,7 +148,7 @@
     {
       "keys": [
         {
-          "weight": 1.0,
+          "weight": 0.5,
           "center": {
             "label": "◀",
             "action": {
@@ -157,22 +157,19 @@
             }
           },
           "style": "MODIFIER",
-          "repeatable": false,
-          "label": "◀ ▶",
-          "right": {
+          "repeatable": true
+        },
+        {
+          "weight": 0.5,
+          "center": {
             "label": "▶",
             "action": {
               "type": "cursor",
               "delta": 1
             }
           },
-          "left": {
-            "label": "◀",
-            "action": {
-              "type": "cursor",
-              "delta": -1
-            }
-          }
+          "style": "MODIFIER",
+          "repeatable": true
         },
         {
           "weight": 1.0,

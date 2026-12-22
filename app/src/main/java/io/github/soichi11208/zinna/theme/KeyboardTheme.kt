@@ -39,6 +39,8 @@ data class KeyboardTheme(
     val flatKeys: Boolean = true,
     /** キーのまわりに細い枠線を描く。 */
     val keyOutline: Boolean = false,
+    /** カード型：白いキーにやわらかい影、改行はアクセント色、機能キーはアイコンで描く。 */
+    val cardKeys: Boolean = false,
 ) {
     /**
      * True-black variant for OLED panels, where a black pixel is an unlit pixel.

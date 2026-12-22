@@ -2,6 +2,7 @@ package io.github.soichi11208.zinna.keyboard
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
@@ -199,6 +200,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         val radius = theme.keyCornerRadiusDp * resources.displayMetrics.density
 
         for (placed in placedKeys) {
+            if (theme.cardKeys) {
+                drawCardKey(canvas, placed, radius)
+                continue
+            }
             // With flat keys only the pressed one gets a shape: the resting keys are their labels
             // and nothing else, so the panel (or the user's background image) shows through.
             val paint = when {
@@ -224,6 +229,108 @@ class FlickKeyboardView @JvmOverloads constructor(
             when (guideStyle) {
                 FlickGuideStyle.PREVIEW -> drawFlickPreview(canvas, touch, radius)
                 FlickGuideStyle.DIRECTIONS -> drawFlickGuide(canvas, touch, radius)
+            }
+        }
+    }
+
+    // ---- カード型のキー ------------------------------------------------------------------------
+
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val shadowRect = RectF()
+    private val iconCache = mutableMapOf<Int, android.graphics.drawable.Drawable>()
+
+    private fun icon(res: Int, color: Int): android.graphics.drawable.Drawable? {
+        val d = iconCache.getOrPut(res) {
+            androidx.core.content.ContextCompat.getDrawable(context, res)?.mutate() ?: return null
+        }
+        d.setTint(color)
+        return d
+    }
+
+    /** 記号ラベルのキーは、アイコン（と短い文字）で描く。 */
+    private fun cardIconFor(spec: KeySpec): Int? = when (spec.center.action) {
+        is KeyAction.Undo -> io.github.soichi11208.zinna.R.drawable.ic_ms_undo
+        is KeyAction.Backspace -> io.github.soichi11208.zinna.R.drawable.ic_ms_backspace
+        is KeyAction.Enter -> io.github.soichi11208.zinna.R.drawable.ic_ms_keyboard_return
+        is KeyAction.ShowImePicker -> io.github.soichi11208.zinna.R.drawable.ic_ms_language
+        is KeyAction.MoveCursor -> if ((spec.center.action as KeyAction.MoveCursor).delta < 0) {
+            io.github.soichi11208.zinna.R.drawable.ic_ms_arrow_left
+        } else {
+            io.github.soichi11208.zinna.R.drawable.ic_ms_arrow_right
+        }
+        else -> null
+    }
+
+    private fun drawCardKey(canvas: Canvas, placed: PlacedKey, radius: Float) {
+        val d = resources.displayMetrics.density
+        val spec = placed.spec
+        val pressed = isPressed(placed)
+        val isEnter = spec.center.action is KeyAction.Enter
+        val accent = theme.flickGuideColor
+        val fill = when {
+            isEnter -> if (pressed) androidx.core.graphics.ColorUtils.blendARGB(accent, Color.BLACK, 0.15f) else accent
+            pressed -> theme.keyPressedColor
+            spec.style == KeyStyle.CHARACTER -> theme.keyColor
+            else -> theme.modifierKeyColor
+        }
+        val r = radius * 1.4f
+        // やわらかい影（押している間は沈んだように見せるため消す）
+        if (!pressed && spec.style == KeyStyle.CHARACTER || isEnter && !pressed) {
+            shadowPaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(Color.BLACK, 0x1C)
+            shadowRect.set(placed.bounds)
+            shadowRect.offset(0f, 1.5f * d)
+            canvas.drawRoundRect(shadowRect, r, r, shadowPaint)
+        }
+        cardPaint.color = fill
+        canvas.drawRoundRect(placed.bounds, r, r, cardPaint)
+
+        val labelColor = if (isEnter) Color.WHITE else theme.labelColor
+        cardLabelPaint.color = labelColor
+        val b = placed.bounds
+        val iconRes = cardIconFor(spec)
+        val textSize = theme.labelSizeSp * resources.displayMetrics.scaledDensity
+        when {
+            isEnter -> {
+                // 「改行」の文字と矢印
+                cardLabelPaint.textSize = textSize * 0.82f
+                val iconSize = (textSize * 1.15f).toInt()
+                val gapY = 2 * d
+                val textH = cardLabelPaint.descent() - cardLabelPaint.ascent()
+                val total = textH + gapY + iconSize
+                val top = b.centerY() - total / 2f
+                canvas.drawText("改行", b.centerX(), top - cardLabelPaint.ascent(), cardLabelPaint)
+                icon(iconRes!!, labelColor)?.let {
+                    val l = (b.centerX() - iconSize / 2f).toInt()
+                    val t = (top + textH + gapY).toInt()
+                    it.setBounds(l, t, l + iconSize, t + iconSize)
+                    it.draw(canvas)
+                }
+            }
+            iconRes != null -> {
+                val iconSize = (textSize * 1.35f).toInt()
+                icon(iconRes, labelColor)?.let {
+                    val l = (b.centerX() - iconSize / 2f).toInt()
+                    val t = (b.centerY() - iconSize / 2f).toInt()
+                    it.setBounds(l, t, l + iconSize, t + iconSize)
+                    it.draw(canvas)
+                }
+            }
+            else -> {
+                var label = faceLabel(spec)
+                if (spec.center.action is KeyAction.Space) label = "空白"
+                cardLabelPaint.textSize = when {
+                    spec.style == KeyStyle.CHARACTER && label.length <= 1 -> textSize * 1.25f
+                    label.length >= 3 -> textSize * 0.8f
+                    else -> textSize * 0.95f
+                }
+                // 幅に収まらないときは縮める
+                val maxW = b.width() - 6 * d
+                val w = cardLabelPaint.measureText(label)
+                if (w > maxW && w > 0) cardLabelPaint.textSize *= maxW / w
+                val baseline = b.centerY() - (cardLabelPaint.descent() + cardLabelPaint.ascent()) / 2f
+                canvas.drawText(label, b.centerX(), baseline, cardLabelPaint)
             }
         }
     }

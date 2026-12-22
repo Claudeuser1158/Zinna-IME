@@ -239,6 +239,7 @@ class ZinnaImeService : InputMethodService() {
         }
         val stripRows = if (settings.twoLineCandidates) 1.55f else 1f
         val stripHeight = (theme.keyHeightDp * 0.8f * stripRows * settings.stripScale * resources.displayMetrics.density).toInt()
+            .let { if (settings.keyShape == "card") it.coerceAtLeast((50 * resources.displayMetrics.density).toInt()) else it }
         collapsedStripHeight = stripHeight
 
         val keyboard = FlickKeyboardView(this).apply {
@@ -494,9 +495,11 @@ class ZinnaImeService : InputMethodService() {
             hapticFeedback = settings.keyHaptics,
             flatKeys = shape != "filled",
             keyOutline = shape == "outline",
+            cardKeys = shape == "card",
+            keyGapDp = if (shape == "card") 3f else base.keyGapDp,
             // 背景画像が透けるよう、ボタン型のキーは少しだけ透かす
-            keyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.keyColor, 0xD9),
-            modifierKeyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.modifierKeyColor, 0xD9),
+            keyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.keyColor, if (shape == "card") 0xEB else 0xD9),
+            modifierKeyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.modifierKeyColor, if (shape == "card") 0xA6 else 0xD9),
         )
         return if (settings.pureBlack) sized.asPureBlack() else sized
     }
@@ -600,7 +603,7 @@ class ZinnaImeService : InputMethodService() {
     private fun onKeyOutput(output: KeyOutput, key: KeySpec, direction: FlickDirection) {
         when (val action = output.action) {
             is KeyAction.Input -> {
-                // 自動収納：ピン留めしていない英数パネルは、かなを打ち始めたらしまう
+                // 自動収納（オンにしたときだけ）：かなを打ち始めたら英数パネルをしまう
                 floatPanel?.let { p ->
                     if (p.visibility == View.VISIBLE && !p.state.pinned && p.state.autoHide) hideFloating()
                 }
@@ -1191,28 +1194,74 @@ class ZinnaImeService : InputMethodService() {
         val density = resources.displayMetrics.density
         val color = theme.labelColor
         val rows = settings.toolbarRows.filter { it.isNotEmpty() }
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(View(this).apply {
-            setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x40))
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)))
+        val card = settings.keyShape == "card"
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = (2 * density).toInt()
+            setPadding(p, p, p, p)
+        }
+        if (!card) {
+            column.addView(View(this).apply {
+                setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x40))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)))
+        }
+        val tileFill = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.keyColor, 0xB3)
+        val tileFillFirst = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.flickGuideColor, 0x47)
         for (ids in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
-            for (id in ids) {
+            for ((i, id) in ids.withIndex()) {
                 val tool = io.github.soichi11208.zinna.settings.ToolbarTools.find(id) ?: continue
-                row.addView(android.widget.TextView(this).apply {
-                    text = tool.icon
-                    setTextColor(color)
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (tool.icon.length > 2) 12f else 16f)
+                val tile = io.github.soichi11208.zinna.settings.ToolbarTools.tile(id)
+                val click = View.OnClickListener {
+                    if (settings.keyHaptics) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    runTool(id)
+                }
+                if (tile == null) {
+                    row.addView(android.widget.TextView(this).apply {
+                        text = tool.icon
+                        setTextColor(color)
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+                        gravity = android.view.Gravity.CENTER
+                        setOnClickListener(click)
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+                    continue
+                }
+                // アイコンの下に小さく名前。角の丸いタイルにのせる
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = android.view.Gravity.CENTER
-                    isSingleLine = true
-                    setOnClickListener {
-                        if (settings.keyHaptics) it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                        runTool(id)
+                    if (card) {
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 12 * density
+                            setColor(if (i == 0) tileFillFirst else tileFill)
+                        }
+                    } else {
+                        background = android.graphics.drawable.RippleDrawable(
+                            android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x30)), null, null,
+                        )
                     }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (tool.icon.length > 2) 1.4f else 1f))
+                    setOnClickListener(click)
+                }
+                val iconSize = (20 * density).toInt()
+                cell.addView(android.widget.ImageView(this).apply {
+                    setImageResource(tile.first)
+                    imageTintList = android.content.res.ColorStateList.valueOf(color)
+                }, LinearLayout.LayoutParams(iconSize, iconSize))
+                if (rows.size == 1) cell.addView(android.widget.TextView(this).apply {
+                    text = tile.second
+                    setTextColor(color)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    includeFontPadding = false
+                    isSingleLine = true
+                    gravity = android.view.Gravity.CENTER
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = (1 * density).toInt()
+                })
+                val m = (2 * density).toInt()
+                row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(m, m, m, m) })
             }
             column.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }

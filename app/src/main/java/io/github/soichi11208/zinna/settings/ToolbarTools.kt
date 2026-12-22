@@ -1,5 +1,7 @@
 package io.github.soichi11208.zinna.settings
 
+import io.github.soichi11208.zinna.R
+
 /** 候補の段に出せるツールの一覧。[icon] は段に出す文字、[name] は設定画面での名前。 */
 object ToolbarTools {
     data class Tool(val id: String, val icon: String, val name: String)
@@ -30,6 +32,33 @@ object ToolbarTools {
     )
 
     fun find(id: String): Tool? = all.firstOrNull { it.id == id }
+
+    /** ツール段のタイルに出すアイコンと短い名前。 */
+    fun tile(id: String): Pair<Int, String>? = when (id) {
+        "alnum" -> R.drawable.ic_ms_match_case to "英数"
+        "symbol" -> R.drawable.ic_ms_alternate_email to "記号"
+        "phrase" -> R.drawable.ic_ms_description to "定型"
+        "clipboard" -> R.drawable.ic_ms_content_paste to "履歴"
+        "copy" -> R.drawable.ic_ms_content_copy to "コピー"
+        "paste" -> R.drawable.ic_ms_content_paste to "貼付"
+        "scratch" -> R.drawable.ic_ms_edit_note to "下書き"
+        "memo" -> R.drawable.ic_ms_sticky_note_2 to "メモ"
+        "edit" -> R.drawable.ic_ms_edit to "編集"
+        "linestart" -> R.drawable.ic_ms_first_page to "行頭"
+        "lineend" -> R.drawable.ic_ms_last_page to "行末"
+        "home" -> R.drawable.ic_ms_vertical_align_top to "先頭"
+        "end" -> R.drawable.ic_ms_vertical_align_bottom to "末尾"
+        "copyall" -> R.drawable.ic_ms_select_all to "全コピー"
+        "clearall" -> R.drawable.ic_ms_delete_sweep to "全消し"
+        "emoji" -> R.drawable.ic_ms_sentiment_satisfied to "絵文字"
+        "date" -> R.drawable.ic_ms_calendar_month to "日付"
+        "time" -> R.drawable.ic_ms_schedule to "時刻"
+        "calc" -> R.drawable.ic_ms_calculate to "電卓"
+        "apps" -> R.drawable.ic_ms_apps to "アプリ"
+        "undo" -> R.drawable.ic_ms_undo to "戻す"
+        "settings" -> R.drawable.ic_ms_settings to "設定"
+        else -> null
+    }
 
     /** v2（コンパクト版）の初期値：1段だけ。 */
     const val V2_DEFAULT = "alnum emoji symbol phrase copy paste date edit calc settings|"

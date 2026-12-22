@@ -269,6 +269,7 @@ class ImeSettings(context: Context) {
      * 登録した記号・絵文字・定型文・背景画像などのデータはそのまま残す。
      */
     fun migrateToV2IfNeeded() {
+        migrateDesignIfNeeded()
         if (prefs.getBoolean(KEY_V2_DONE, false)) return
         prefs.edit()
             .putBoolean(KEY_STATIONERY_BAR, false)
@@ -276,6 +277,17 @@ class ImeSettings(context: Context) {
             .putString(KEY_TOOLBAR, ToolbarTools.V2_DEFAULT)
             .putFloat(KEY_STRIP_SCALE, 1f)
             .putBoolean(KEY_V2_DONE, true)
+            .apply()
+        bumpRevision()
+    }
+
+    /** v2 デザイン：キーをカード型に。英数パネルは勝手にしまわない。1回だけ。 */
+    private fun migrateDesignIfNeeded() {
+        if (prefs.getBoolean("v2_design_done", false)) return
+        floatState = floatState.copy(autoHide = false)
+        prefs.edit()
+            .putString(KEY_KEY_SHAPE, "card")
+            .putBoolean("v2_design_done", true)
             .apply()
         bumpRevision()
     }

@@ -39,7 +39,7 @@ class FloatingAlnumPanel(
         val y: Float = 1f,
         val pinned: Boolean = false,
         val docked: Boolean = true,
-        val autoHide: Boolean = true,
+        val autoHide: Boolean = false,
     )
 
     interface Callbacks {
@@ -67,11 +67,13 @@ class FloatingAlnumPanel(
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
 
-    private val panelBg = ColorUtils.setAlphaComponent(theme.backgroundColor, 0xF2)
-    private val keyFill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(theme.labelColor, 0x1A), theme.backgroundColor)
-    private val modFill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(theme.labelColor, 0x30), theme.backgroundColor)
-    private val pressedFill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(theme.labelColor, 0x50), theme.backgroundColor)
     private val accent = theme.flickGuideColor
+    private val panelBg = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, 0x2E), opaque(theme.backgroundColor))
+    private val keyFill = opaque(theme.keyColor)
+    private val modFill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, 0x38), opaque(theme.keyColor))
+    private val pressedFill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, 0x70), opaque(theme.keyColor))
+
+    private fun opaque(c: Int) = ColorUtils.setAlphaComponent(c, 0xFF)
 
     init {
         orientation = VERTICAL
@@ -88,24 +90,33 @@ class FloatingAlnumPanel(
         removeAllViews()
         alpha = state.alpha
         background = GradientDrawable().apply {
-            cornerRadius = 14 * density
+            cornerRadius = 16 * density
             setColor(panelBg)
-            setStroke(dp(1f), ColorUtils.setAlphaComponent(theme.labelColor, 0x40))
+            setStroke(dp(1f), ColorUtils.setAlphaComponent(Color.WHITE, 0xCC))
         }
-        val pad = dp(4f)
-        setPadding(pad, pad, pad, pad)
+        clipToOutline = true
+        outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        setPadding(0, 0, 0, 0)
         if (minimized) {
-            addView(header(minimizedBar = true), LayoutParams(dp(150f), dp(32f)))
+            addView(header(minimizedBar = true), LayoutParams(dp(170f), dp(36f)))
             return
         }
-        addView(header(minimizedBar = false), LayoutParams(LayoutParams.MATCH_PARENT, dp(30f)))
-        if (showOptions) addView(options(), LayoutParams(LayoutParams.MATCH_PARENT, dp(30f)))
+        addView(header(minimizedBar = false), LayoutParams(LayoutParams.MATCH_PARENT, dp(36f)))
+        val inner = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(4f), dp(3f), dp(4f), dp(5f))
+        }
+        if (showOptions) {
+            inner.addView(layoutChooser(), LayoutParams(LayoutParams.MATCH_PARENT, dp(30f)))
+            inner.addView(options(), LayoutParams(LayoutParams.MATCH_PARENT, dp(30f)))
+        }
         val body = when (state.layout) {
             "tenkey" -> tenkey()
             "flick" -> flick()
             else -> qwerty()
         }
-        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        inner.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(inner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     /** パネルの幅（ドッキング中は置き場所の幅いっぱい）。 */
@@ -127,8 +138,22 @@ class FloatingAlnumPanel(
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(accent)
+            setPadding(dp(4f), 0, dp(4f), 0)
         }
-        val grip = small("⠿ 英数", 12f, null) {}
+        // つまむところ：⠿ と「英数キーボード」
+        val grip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(iconView(io.github.soichi11208.zinna.R.drawable.ic_ms_drag_indicator, 20f), LayoutParams(dp(24f), dp(24f)))
+            addView(TextView(context).apply {
+                text = if (minimizedBar) "英数" else "英数キーボード"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                isSingleLine = true
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4f) })
+        }
         grip.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -152,37 +177,64 @@ class FloatingAlnumPanel(
             }
             true
         }
-        row.addView(grip, LayoutParams(0, LayoutParams.MATCH_PARENT, if (minimizedBar) 1f else 1.3f))
+        row.addView(grip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         if (minimizedBar) {
-            row.addView(small("▴", 14f, null) {
+            row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_open_in_full, false) {
                 minimized = false
                 rebuild()
                 callbacks.onStateChanged(state)
-            }, LayoutParams(dp(32f), LayoutParams.MATCH_PARENT))
+            }, LayoutParams(dp(34f), dp(30f)))
             return row
         }
-        for ((id, label) in listOf("qwerty" to "ABC", "tenkey" to "123", "flick" to "ﾌﾘｯｸ")) {
+        // ピン・設定（⋯）・最小化・閉じる
+        row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_keep, state.pinned) {
+            update(state.copy(pinned = !state.pinned))
+            rebuild()
+        }, LayoutParams(dp(34f), dp(30f)))
+        row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_open_in_full, showOptions) {
+            showOptions = !showOptions
+            rebuild()
+            callbacks.onStateChanged(state)
+        }, LayoutParams(dp(34f), dp(30f)))
+        row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_remove, false) {
+            minimized = true
+            rebuild()
+            callbacks.onStateChanged(state)
+        }, LayoutParams(dp(34f), dp(30f)))
+        row.addView(headerButton(io.github.soichi11208.zinna.R.drawable.ic_ms_close, false) { callbacks.onClose() },
+            LayoutParams(dp(34f), dp(30f)))
+        return row
+    }
+
+    private fun iconView(res: Int, sizeDp: Float, tint: Int = Color.WHITE) = android.widget.ImageView(context).apply {
+        setImageResource(res)
+        imageTintList = android.content.res.ColorStateList.valueOf(tint)
+        val pad = ((24f - sizeDp) / 2f * density).toInt().coerceAtLeast(0)
+        setPadding(pad, pad, pad, pad)
+    }
+
+    private fun headerButton(res: Int, on: Boolean, action: () -> Unit) = android.widget.ImageView(context).apply {
+        setImageResource(res)
+        imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        val pad = dp(5f)
+        setPadding(pad, pad, pad, pad)
+        background = GradientDrawable().apply {
+            cornerRadius = 8 * density
+            setColor(if (on) ColorUtils.setAlphaComponent(Color.WHITE, 0x55) else Color.TRANSPARENT)
+        }
+        setOnClickListener { action() }
+    }
+
+    /** 配列の切り替え（設定を開いたときの1段目）。 */
+    private fun layoutChooser(): View {
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+        for ((id, label) in listOf("qwerty" to "ABC（QWERTY）", "tenkey" to "123（テンキー）", "flick" to "フリック")) {
             val on = state.layout == id
             row.addView(small(label, 11f, if (on) accent else modFill, textColor = if (on) Color.WHITE else null) {
                 update(state.copy(layout = id))
                 rebuild()
-            }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(1f), dp(2f), dp(1f), dp(2f)) })
+            }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(1.5f), dp(2f), dp(1.5f), dp(2f)) })
         }
-        row.addView(small("⋯", 15f, if (showOptions) pressedFill else null) {
-            showOptions = !showOptions
-            rebuild()
-            callbacks.onStateChanged(state)
-        }, LayoutParams(dp(30f), LayoutParams.MATCH_PARENT))
-        row.addView(small(if (state.pinned) "📌" else "📍", 13f, if (state.pinned) pressedFill else null) {
-            update(state.copy(pinned = !state.pinned))
-            rebuild()
-        }, LayoutParams(dp(30f), LayoutParams.MATCH_PARENT))
-        row.addView(small("＿", 13f, null) {
-            minimized = true
-            rebuild()
-            callbacks.onStateChanged(state)
-        }, LayoutParams(dp(28f), LayoutParams.MATCH_PARENT))
-        row.addView(small("✕", 14f, null) { callbacks.onClose() }, LayoutParams(dp(30f), LayoutParams.MATCH_PARENT))
         return row
     }
 
@@ -235,7 +287,11 @@ class FloatingAlnumPanel(
     }
 
     private fun bsKey() = repeatKey("⌫") { callbacks.onBackspace() }
-    private fun enterKey() = key("⏎", modFill, 16f) { callbacks.onEnter() }
+    private fun enterKey() = key("改行", accent, 13f, textColor = Color.WHITE) { callbacks.onEnter() }
+    private fun switchKey(label: String, layout: String) = key(label, modFill, 13f) {
+        update(state.copy(layout = layout))
+        rebuild()
+    }
     private fun sym(t: String, sp: Float = 16f) = key(t, modFill, sp) { callbacks.onText(t) }
 
     private fun qwerty(): View = column(listOf(
@@ -244,8 +300,9 @@ class FloatingAlnumPanel(
         keyRow(listOf<Pair<View, Float>>(View(context) to 0.5f) + "asdfghjkl".map { letter(it.toString()) to 1f } + listOf(View(context) to 0.5f)),
         keyRow(listOf(shiftKey() to 1.5f) + "zxcvbnm".map { letter(it.toString()) to 1f } + listOf(bsKey() to 1.5f)),
         keyRow(listOf(
+            switchKey("123", "tenkey") to 1.2f,
             sym("@") to 1f, sym("-") to 1f, sym("_") to 1f, sym("/") to 1f,
-            key("space", keyFill, 13f) { callbacks.onText(" ") } to 2.5f,
+            key("スペース", keyFill, 12f) { callbacks.onText(" ") } to 2.3f,
             sym(".") to 1f, sym(",") to 1f, enterKey() to 1.5f,
         )),
     ))
@@ -255,7 +312,7 @@ class FloatingAlnumPanel(
         keyRow(listOf(sym("4", 20f) to 1f, sym("5", 20f) to 1f, sym("6", 20f) to 1f, sym("-") to 1f)),
         keyRow(listOf(sym("1", 20f) to 1f, sym("2", 20f) to 1f, sym("3", 20f) to 1f, sym("/") to 1f)),
         keyRow(listOf(sym("0", 20f) to 1f, sym(".") to 1f, sym(",") to 1f, enterKey() to 1f)),
-        keyRow(listOf(sym("円", 14f) to 1f, sym("万円", 13f) to 1f, sym("歳", 14f) to 1f, sym("%") to 1f, sym(":") to 1f)),
+        keyRow(listOf(switchKey("ABC", "qwerty") to 1f, sym("円", 14f) to 1f, sym("万円", 13f) to 1f, sym("歳", 14f) to 1f, sym("%") to 1f, sym(":") to 1f)),
     ))
 
     private fun flick(): View {
@@ -300,7 +357,8 @@ class FloatingAlnumPanel(
         includeFontPadding = false
         setTextColor(textColor ?: theme.labelColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp * state.scale.coerceIn(0.8f, 1.2f))
-        background = GradientDrawable().apply { cornerRadius = 7 * density; setColor(fill) }
+        background = GradientDrawable().apply { cornerRadius = 9 * density; setColor(fill) }
+        if (fill == keyFill) elevation = 1.2f * density
         setOnClickListener {
             if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             action()
