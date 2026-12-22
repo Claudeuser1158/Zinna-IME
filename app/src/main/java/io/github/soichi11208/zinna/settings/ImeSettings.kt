@@ -331,6 +331,15 @@ class ImeSettings(context: Context) {
                 .apply()
             bumpRevision()
         }
+        if (!prefs.getBoolean("v2_tools1_done", false)) {
+            // ツールは1段に。よく使うものを先頭に、連番・日付は後ろへ
+            val now = toolbarRows.flatten()
+            val first = listOf("alnum", "emoji", "phrase", "edit", "copy", "paste", "clipboard", "mypanel", "profile")
+            val last = listOf("number", "date")
+            toolbarRows = listOf(first + now.filter { it !in first && it !in last && it != "symbol" } + last)
+            bumpRevision()
+            prefs.edit().putBoolean("v2_tools1_done", true).apply()
+        }
         if (prefs.getBoolean("v2_design_done", false)) return
         floatState = floatState.copy(autoHide = false)
         prefs.edit()
@@ -338,6 +347,42 @@ class ImeSettings(context: Context) {
             .putBoolean("v2_design_done", true)
             .apply()
         bumpRevision()
+    }
+
+    /** アプリごとに切り替わるセット。先頭はいつも「共通」。 */
+    var profiles: List<Profile>
+        get() = runCatching {
+            val a = org.json.JSONArray(prefs.getString("profiles", null) ?: return Profile.DEFAULTS)
+            List(a.length()) { Profile.fromJson(a.getJSONObject(it)) }
+        }.getOrNull()?.takeIf { it.firstOrNull()?.id == Profile.COMMON } ?: Profile.DEFAULTS
+        set(value) {
+            val a = org.json.JSONArray()
+            value.forEach { a.put(it.toJson()) }
+            prefs.edit().putString("profiles", a.toString()).apply()
+            bumpRevision()
+        }
+
+    fun updateProfile(next: Profile) {
+        profiles = profiles.map { if (it.id == next.id) next else it }
+    }
+
+    /** アプリ（パッケージ名）→ セットの id とアプリの名前。 */
+    var appProfiles: Map<String, Pair<String, String>>
+        get() = runCatching {
+            val o = org.json.JSONObject(prefs.getString("app_profiles", null) ?: "{}")
+            o.keys().asSequence().associateWith { k -> o.getJSONArray(k).let { it.getString(0) to it.getString(1) } }
+        }.getOrDefault(emptyMap())
+        set(value) {
+            val o = org.json.JSONObject()
+            value.forEach { (k, v) -> o.put(k, org.json.JSONArray(listOf(v.first, v.second))) }
+            prefs.edit().putString("app_profiles", o.toString()).apply()
+            bumpRevision()
+        }
+
+    fun profileFor(packageName: String?): Profile {
+        val all = profiles
+        val id = packageName?.let { appProfiles[it]?.first }
+        return all.firstOrNull { it.id == id } ?: all[0]
     }
 
     /** キーの濃さ（0 で透明、1 で不透明）。キーの形ごとに覚える。 */

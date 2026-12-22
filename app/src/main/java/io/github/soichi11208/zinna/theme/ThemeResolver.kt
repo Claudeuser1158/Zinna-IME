@@ -10,13 +10,13 @@ import io.github.soichi11208.zinna.settings.ImeSettings
 
 /** 設定（色・キーの形・透け具合）から実際の見た目を作る。キーボード本体と設定画面の見本で同じものを使う。 */
 object ThemeResolver {
-    fun resolve(context: Context, repository: LayoutRepository, settings: ImeSettings): KeyboardTheme {
+    fun resolve(context: Context, repository: LayoutRepository, settings: ImeSettings, presetId: String = settings.colorPreset): KeyboardTheme {
         val base = repository.loadTheme(MaterialYouTheme.ID)
             ?: MaterialYouTheme.create(context, forceDark = settings.pureBlack)
-        val preset = if (settings.colorPreset == ColorPreset.CUSTOM) {
+        val preset = if (presetId == ColorPreset.CUSTOM) {
             ColorPreset.custom(settings.customColors)
         } else {
-            ColorPreset.find(settings.colorPreset)
+            ColorPreset.find(presetId)
         }
         val colored = preset?.applyTo(base) ?: base
         val shape = settings.keyShape

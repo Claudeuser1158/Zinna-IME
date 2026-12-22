@@ -36,11 +36,13 @@ class StationeryBarView(
     private val onMoreEmoji: () -> Unit,
     /** 文字とボタンの大きさの倍率（設定の「サブキーボードの大きさ」）。 */
     private val textScale: Float = 1f,
+    /** 英数パネルを使わない設定のときだけ、ここに英数タブを出す。 */
+    private val withAlnum: Boolean = true,
 ) : LinearLayout(context) {
 
     private enum class Tab(val title: String) { SYMBOLS("記号"), ALNUM("英数"), PHRASES("定型"), EMOJI("😊") }
 
-    private var tab = Tab.SYMBOLS
+    private var tab = Tab.PHRASES
 
     /** 英数タブ（大きく広がる）を出しているか。 */
     val isWide: Boolean get() = tab == Tab.ALNUM
@@ -59,6 +61,9 @@ class StationeryBarView(
     private val tabFill = ColorUtils.setAlphaComponent(theme.labelColor, 0x10)
     private val accentFill = theme.flickGuideColor
 
+    /** 記号・英数はメインキーボードのキーから開けるので、ここには出さない。 */
+    private val shownTabs = listOf(Tab.PHRASES, Tab.EMOJI) + if (withAlnum) listOf(Tab.ALNUM) else emptyList()
+
     private val tabs = LinearLayout(context).apply { orientation = VERTICAL }
     private val rows = LinearLayout(context).apply { orientation = VERTICAL }
 
@@ -72,13 +77,13 @@ class StationeryBarView(
 
     /** 英数タブを開く（もう開いていれば記号タブに戻す）。メインキーボードの「英数」キーから。 */
     fun showAlnum() {
-        select(if (tab == Tab.ALNUM) Tab.SYMBOLS else Tab.ALNUM)
+        select(if (tab == Tab.ALNUM) Tab.PHRASES else Tab.ALNUM)
     }
 
     /** 記号タブに戻す。かなを打ち始めたとき、英数で隠れていた変換候補を出すために使う。 */
     fun resetTab() {
-        if (tab == Tab.SYMBOLS) return
-        select(Tab.SYMBOLS)
+        if (tab != Tab.ALNUM) return
+        select(Tab.PHRASES)
     }
 
     // ---- 上下になぞってタブを切り替える ------------------------------------------------------------
@@ -100,7 +105,7 @@ class StationeryBarView(
                 val dy = ev.y - swipeDownY
                 if (!swiping && kotlin.math.abs(dy) > dp(SWIPE_DP) && kotlin.math.abs(dy) > 2 * kotlin.math.abs(dx)) {
                     swiping = true
-                    val all = Tab.entries
+                    val all = shownTabs
                     val next = (all.indexOf(tab) + (if (dy > 0) 1 else -1) + all.size) % all.size
                     if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     select(all[next])
@@ -142,7 +147,7 @@ class StationeryBarView(
     /** タブは2×2に並べる。 */
     private fun buildTabs() {
         tabs.removeAllViews()
-        Tab.entries.chunked(2).forEach { pair ->
+        shownTabs.chunked(if (shownTabs.size <= 2) 1 else 2).forEach { pair ->
             val line = LinearLayout(context).apply { orientation = HORIZONTAL }
             pair.forEach { t ->
                 val selected = t == tab

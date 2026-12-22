@@ -13,6 +13,14 @@
       history and both dictionaries; shipping that to a backup server would undo the point of an
       IME that never touches the network itself.
     -->
+    <!-- アプリごとの切り替えで、アプリの名前を出すため -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -101,6 +103,8 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         CrashCard()
         ChangesCard()
         LookCard()
+        ToolbarCard()
+        ProfileCard()
         NumberCard()
 
         InfoCard(title = "変換エンジン", body = engineStatus)
@@ -118,8 +122,6 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         StationeryCard()
 
         AppearanceCard()
-
-        ToolbarCard()
 
         CandidateCard()
 
@@ -602,12 +604,12 @@ private fun CrashCard() {
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "ツールの段に「クリップ」（クリップボード）と「連番」を追加。段は横にすべらせると続き（電卓・設定など）が出る",
-    "絵・記号の一覧：横にはらうと、となりの分類へ移る。定型文も横にはらうとタブが変わる",
-    "連番：形を選んで「①を入れる」。改行すると次の番号が自動で付き、番号だけの行で改行すると終わる",
-    "連番：文章を選んでから「選んだ行に番号を付ける」で、まとめて番号が付く",
-    "新しい色：星空のお城・ミッドナイト・バター・英国風。キーの形に「ガラス」（半透明＋細い枠）",
-    "下の「着せ替え」で、見本を見ながら色・キーの形・キーの濃さ・写真の濃さと明るさを変えられる",
+    "ツールは1段だけに。左から 英数・絵記号・定型・編集・コピー・貼付・クリップ、連番と日付はいちばん後ろ",
+    "設定「ツールの並び」：見本を見ながら、スイッチで出す・出さない、▲▼で順番",
+    "サブキーボードの段から、記号と英数を外した（メインキーボードのキーから開けるため）",
+    "英数パネルは、開くといつもパソコンと同じ並び（QWERTY）から",
+    "マイパネル（ツールの「マイ」）：ツール・定型文・絵文字・記号を好きに集められる。「✎ 編集」で足す・並べかえ・外す",
+    "アプリごとの切り替え（ツールの「切替」）：LINEは「日常」のように選ぶと、次から自動で切り替わる。色・並び・マイパネルがセットごとに変わる",
 )
 
 @Composable
@@ -666,82 +668,161 @@ private fun ChoiceRows(choices: List<Pair<String, String>>, selected: String, pe
     }
 }
 
-/**
- * 候補の段のツールの並び。ツールごとに「1段目・2段目・出さない」を選び、▲▼で順番を変える。
- */
+/** ツールの段の見本。実際の色とアイコンで、上から見える順に並べる。 */
+@Composable
+private fun ToolbarPreview(tools: List<String>, theme: String?) {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    val look = io.github.soichi11208.zinna.theme.ThemeResolver.resolve(
+        context, LayoutRepository(context), settings, theme ?: settings.colorPreset)
+    val ink = androidx.compose.ui.graphics.Color(look.labelColor)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tileWidth = if (tools.size > 8) maxWidth / 7.5f else maxWidth / tools.size.coerceAtLeast(1)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Color(look.backgroundColor), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+        ) {
+            for (id in tools) {
+                val tile = ToolbarTools.tile(id) ?: continue
+                Column(
+                    Modifier.width(tileWidth).padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(tile.first), null,
+                        modifier = Modifier.width(20.dp).height(20.dp),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink),
+                    )
+                    Text(tile.second, color = ink, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+/** ツールの段に出すものと順番。セット（仕事・AI など）ごとに別の並びにもできる。 */
 @Composable
 private fun ToolbarCard() {
     val context = LocalContext.current
     val settings = remember { ImeSettings(context) }
-    var rows by remember { mutableStateOf(settings.toolbarRows) }
-    fun save(next: List<List<String>>) {
-        rows = next
-        settings.toolbarRows = next
+    var target by remember { mutableStateOf(io.github.soichi11208.zinna.settings.Profile.COMMON) }
+    var profiles by remember { mutableStateOf(settings.profiles) }
+    var common by remember { mutableStateOf(settings.toolbarRows.flatten()) }
+    val profile = profiles.firstOrNull { it.id == target } ?: profiles[0]
+    val isCommon = profile.id == io.github.soichi11208.zinna.settings.Profile.COMMON
+    val placed = if (isCommon) common else profile.tools ?: common
+    fun save(next: List<String>?) {
+        if (isCommon) {
+            common = next ?: common
+            settings.toolbarRows = listOf(common)
+        } else {
+            settings.updateProfile((settings.profiles.firstOrNull { it.id == target } ?: profile).copy(tools = next))
+            profiles = settings.profiles
+        }
     }
+    val noPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("ツールの並び", style = MaterialTheme.typography.titleMedium)
-            Text("打っていないときに、変換候補の場所に出るボタンです。1段目・2段目に分けて、▲▼で順番を変えられます",
-                style = MaterialTheme.typography.bodySmall)
-            // いまの並び（1段目→2段目→出さないもの）の順に一覧にする
-            val placed = rows[0] + rows[1]
-            val unused = ToolbarTools.all.map { it.id }.filter { it !in placed }
+            Text("上にあるものほど左に出ます。入りきらない分は、横にすべらせると出ます", style = MaterialTheme.typography.bodySmall)
+            ToolbarPreview(placed, profile.theme)
+            ChoiceRows(profiles.map { it.id to it.name }, target, perRow = 3) { target = it }
+            if (!isCommon && profile.tools == null) {
+                Text("今は「共通」と同じ並びです", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { save(common) }) { Text("「${profile.name}」だけの並びを作る") }
+                return@Column
+            }
+            val unused = ToolbarTools.all.map { it.id }.filter { it !in placed && it != "symbol" }
             for (id in placed + unused) {
                 val tool = ToolbarTools.find(id) ?: continue
-                val where = when (id) {
-                    in rows[0] -> 0
-                    in rows[1] -> 1
-                    else -> 2
+                val idx = placed.indexOf(id)
+                fun move(d: Int) {
+                    if (idx + d in placed.indices) save(placed.toMutableList().apply { add(idx + d, removeAt(idx)) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(tool.icon, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(0.6f))
-                    Text(tool.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1.4f))
-                    listOf("1段", "2段", "なし").forEachIndexed { i, label ->
-                        val onClick = {
-                            val r0 = rows[0].filter { it != id }.toMutableList()
-                            val r1 = rows[1].filter { it != id }.toMutableList()
-                            when (i) { 0 -> r0 += id; 1 -> r1 += id }
-                            save(listOf(r0, r1))
-                        }
-                        if (i == where) {
-                            Button(onClick = onClick, modifier = Modifier.weight(1f),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(label) }
-                        } else {
-                            OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(label) }
-                        }
-                    }
-                    if (where < 2) {
-                        val list = rows[where]
-                        val idx = list.indexOf(id)
-                        OutlinedButton(
-                            onClick = {
-                                if (idx > 0) {
-                                    val m = list.toMutableList(); m.removeAt(idx); m.add(idx - 1, id)
-                                    save(if (where == 0) listOf(m, rows[1]) else listOf(rows[0], m))
-                                }
-                            },
-                            modifier = Modifier.weight(0.7f),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                        ) { Text("▲") }
-                        OutlinedButton(
-                            onClick = {
-                                if (idx < list.size - 1) {
-                                    val m = list.toMutableList(); m.removeAt(idx); m.add(idx + 1, id)
-                                    save(if (where == 0) listOf(m, rows[1]) else listOf(rows[0], m))
-                                }
-                            },
-                            modifier = Modifier.weight(0.7f),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                        ) { Text("▼") }
-                    } else {
-                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1.4f))
+                    Switch(checked = idx >= 0, onCheckedChange = { on -> save(if (on) placed + id else placed - id) })
+                    Text(tool.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    if (idx >= 0) {
+                        OutlinedButton(onClick = { move(-1) }, modifier = Modifier.width(48.dp), contentPadding = noPadding) { Text("▲") }
+                        OutlinedButton(onClick = { move(1) }, modifier = Modifier.width(48.dp), contentPadding = noPadding) { Text("▼") }
                     }
                 }
             }
             OutlinedButton(onClick = {
-                save(ToolbarTools.DEFAULT.split('|').map { r -> r.split(' ').filter { it.isNotBlank() } })
-            }) { Text("最初の並びに戻す") }
+                save(if (isCommon) ToolbarTools.V2_DEFAULT.replace("|", " ").split(' ').filter { it.isNotBlank() } else null)
+            }) { Text(if (isCommon) "最初の並びに戻す" else "「共通」と同じに戻す") }
+        }
+    }
+}
+
+/** セットの名前・色・最初の定型文タブと、割り当てたアプリ。 */
+@Composable
+private fun ProfileCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var profiles by remember { mutableStateOf(settings.profiles) }
+    var apps by remember { mutableStateOf(settings.appProfiles) }
+    var target by remember { mutableStateOf(profiles.getOrNull(1)?.id.orEmpty()) }
+    var query by remember { mutableStateOf("") }
+    val installed = remember {
+        val pm = context.packageManager
+        val launcher = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        runCatching {
+            pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                .distinctBy { it.first }.sortedBy { it.second }
+        }.getOrDefault(emptyList())
+    }
+    fun save(next: io.github.soichi11208.zinna.settings.Profile) {
+        settings.updateProfile(next)
+        profiles = settings.profiles
+    }
+    fun saveApps(next: Map<String, Pair<String, String>>) {
+        settings.appProfiles = next
+        apps = next
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("アプリごとの切り替え", style = MaterialTheme.typography.titleMedium)
+            Text("アプリを開くと、割り当てたセットに自動で切り替わります。キーボードの「切替」ボタンからも割り当てられます",
+                style = MaterialTheme.typography.bodySmall)
+            ChoiceRows(profiles.drop(1).map { it.id to it.name }, target, perRow = 2) { target = it }
+            val p = profiles.firstOrNull { it.id == target } ?: return@Column
+            OutlinedTextField(value = p.name, onValueChange = { save(p.copy(name = it)) }, singleLine = true,
+                label = { Text("セットの名前（5文字くらいまで）") }, modifier = Modifier.fillMaxWidth())
+            Text("色", style = MaterialTheme.typography.bodyLarge)
+            ChoiceRows(
+                listOf("" to "共通と同じ") + io.github.soichi11208.zinna.theme.ColorPreset.all.map { it.id to it.label },
+                p.theme.orEmpty(), perRow = 3,
+            ) { save(p.copy(theme = it.ifEmpty { null })) }
+            val tabs = settings.phraseGroups.map { it.first }
+            if (tabs.size > 1) {
+                Text("最初に開く定型文のタブ", style = MaterialTheme.typography.bodyLarge)
+                ChoiceRows(listOf("" to "いつもどおり") + tabs.map { it to it }, p.phraseTab.orEmpty(), perRow = 3) {
+                    save(p.copy(phraseTab = it.ifEmpty { null }))
+                }
+            }
+            HorizontalDivider()
+            Text("「${p.name}」を使うアプリ", style = MaterialTheme.typography.bodyLarge)
+            for ((pkg, v) in apps.filterValues { it.first == p.id }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(v.second, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { saveApps(apps - pkg) }) { Text("外す") }
+                }
+            }
+            OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                label = { Text("アプリの名前で探して足す") }, modifier = Modifier.fillMaxWidth())
+            if (query.isNotBlank()) {
+                val hits = installed.filter { it.second.contains(query.trim(), ignoreCase = true) }.take(8)
+                if (hits.isEmpty()) Text("見つかりません", style = MaterialTheme.typography.bodySmall)
+                for ((pkg, name) in hits) {
+                    OutlinedButton(onClick = {
+                        saveApps(apps + (pkg to (p.id to name)))
+                        query = ""
+                    }, modifier = Modifier.fillMaxWidth()) { Text("＋ $name") }
+                }
+            }
         }
     }
 }
@@ -1067,10 +1148,10 @@ private fun StationeryCard() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("文具箱の段をいつも出す", style = MaterialTheme.typography.bodyLarge)
+                    Text("サブキーボードの段をいつも出す", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "キーボードのすぐ上に、記号・数字・ことばの2段を出します。" +
-                            "オフにすると候補バーの「✎ 文具箱」から開きます",
+                        "キーボードのすぐ上に、定型文と絵文字の2段を出します。" +
+                            "記号と英数は、メインキーボードのキーから開けます",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

@@ -98,6 +98,14 @@ class ZinnaImeService : InputMethodService() {
     /** [ImeSettings.revision] the current input view was built from. */
     private var builtFromRevision = Int.MIN_VALUE
 
+    /** 今入力しているアプリと、そのアプリに割り当てたセット。 */
+    private var currentPackage: String? = null
+    private var activeProfile = io.github.soichi11208.zinna.settings.Profile.DEFAULTS[0]
+
+    private fun appLabel(packageName: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+    }.getOrDefault(packageName)
+
     private val clipboard = ClipboardHistory(limit = 40)
     private var clipboardManager: ClipboardManager? = null
     private enum class StripContent { IDLE_ACTIONS, CANDIDATES, CLIPBOARD }
@@ -187,6 +195,7 @@ class ZinnaImeService : InputMethodService() {
             ?: repository.loadLayout(LayoutRepository.DEFAULT_LAYOUT_ID)
         if (loaded == null) Log.e(TAG, "default layout missing from assets")
         layout = loaded
+        activeProfile = settings.profileFor(currentPackage)
         theme = resolveTheme()
 
         val root = KeyboardPanelView(this).apply {
@@ -264,6 +273,7 @@ class ZinnaImeService : InputMethodService() {
             onBackspace = { handleBackspace() },
             onMoreEmoji = { openToolPanel(ToolPanelView.Mode.EMOJI) },
             textScale = settings.barScale,
+            withAlnum = !settings.floatingAlnum,
         )
         // 英数タブのときは変換候補の段を隠して、その高さぶんサブキーボードを大きくする
         barHeightPx = barHeight
@@ -324,6 +334,8 @@ class ZinnaImeService : InputMethodService() {
             pinnedPhrases = { settings.pinnedPhrases },
             clipTime = { clipboard.timeOf(it) },
             numbers = settings,
+            profile = activeProfile,
+            appName = { currentPackage?.let { appLabel(it) } },
         ).apply { visibility = View.GONE }
         root.addView(
             panel,
@@ -417,7 +429,7 @@ class ZinnaImeService : InputMethodService() {
     private fun showFloating() {
         val area = floatArea ?: return
         val panel = floatPanel ?: io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel(
-            this, theme, settings.keyHaptics, settings.floatState,
+            this, theme, settings.keyHaptics, settings.floatState.copy(layout = "qwerty"),
             object : io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.Callbacks {
                 override fun onText(text: String) = toolListener.onToolText(text, 0, close = false)
                 override fun onBackspace() = handleBackspace()
@@ -434,6 +446,8 @@ class ZinnaImeService : InputMethodService() {
             area.addView(p, io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.layoutParams())
             floatPanel = p
         }
+        // 開くときは、いつもパソコンと同じ並び（QWERTY）から
+        if (panel.visibility != View.VISIBLE && panel.state.layout != "qwerty") panel.setState(panel.state.copy(layout = "qwerty"))
         panel.visibility = View.VISIBLE
         settings.floatVisible = true
         area.post { positionFloating() }
@@ -551,7 +565,8 @@ class ZinnaImeService : InputMethodService() {
      * palette, which also means the keyboard tracks light/dark without a setting.
      */
     private fun resolveTheme(): KeyboardTheme =
-        io.github.soichi11208.zinna.theme.ThemeResolver.resolve(this, repository, settings)
+        io.github.soichi11208.zinna.theme.ThemeResolver.resolve(
+            this, repository, settings, activeProfile.theme ?: settings.colorPreset)
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -563,7 +578,8 @@ class ZinnaImeService : InputMethodService() {
         lastState = null
         // Settings live in another process's Activity, so this is the first moment we can notice
         // they changed. Rebuilding only on a revision bump keeps the common case free.
-        if (settings.revision != builtFromRevision) {
+        currentPackage = info?.packageName
+        if (settings.revision != builtFromRevision || settings.profileFor(currentPackage).id != activeProfile.id) {
             setInputView(onCreateInputView())
         }
         if (!restarting) session.resetContext()
@@ -1199,7 +1215,7 @@ class ZinnaImeService : InputMethodService() {
         // クリップボード・メモ・絵文字は、上のサブキーボードと候補の段の場所まで使って広く出す
         val full = mode == ToolPanelView.Mode.CLIPBOARD || mode == ToolPanelView.Mode.MEMO ||
             mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC || mode == ToolPanelView.Mode.DATE || mode == ToolPanelView.Mode.PHRASES ||
-            mode == ToolPanelView.Mode.NUMBERING
+            mode == ToolPanelView.Mode.NUMBERING || mode == ToolPanelView.Mode.MYPANEL
         if (full) {
             stationeryBar?.takeIf { it.visibility == View.VISIBLE }?.let {
                 height += it.height
@@ -1252,6 +1268,8 @@ class ZinnaImeService : InputMethodService() {
             "alnum" -> toggleFloating()
             "calc" -> openToolPanel(ToolPanelView.Mode.CALC)
             "number" -> openToolPanel(ToolPanelView.Mode.NUMBERING)
+            "mypanel" -> openToolPanel(ToolPanelView.Mode.MYPANEL)
+            "profile" -> openToolPanel(ToolPanelView.Mode.PROFILES)
             "undo" -> render(session.undo())
             "settings" -> openSettings()
         }
@@ -1264,7 +1282,7 @@ class ZinnaImeService : InputMethodService() {
     private fun buildToolbar(): View {
         val density = resources.displayMetrics.density
         val color = theme.labelColor
-        val rows = settings.toolbarRows.filter { it.isNotEmpty() }
+        val rows = listOf(activeProfile.tools?.takeIf { it.isNotEmpty() } ?: settings.toolbarRows.flatten())
         val card = theme.cardKeys
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1325,7 +1343,8 @@ class ZinnaImeService : InputMethodService() {
                     imageTintList = android.content.res.ColorStateList.valueOf(color)
                 }, LinearLayout.LayoutParams(iconSize, iconSize))
                 if (rows.size == 1) cell.addView(android.widget.TextView(this).apply {
-                    text = tile.second
+                    text = if (id == "profile") activeProfile.name else tile.second
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                     setTextColor(color)
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 9.5f)
                     includeFontPadding = false
@@ -1712,6 +1731,31 @@ class ZinnaImeService : InputMethodService() {
 
         override fun onClipDelete(text: String, pinned: Boolean) {
             if (pinned) settings.pinnedClips = settings.pinnedClips - text else clipboard.remove(text)
+        }
+
+        override fun onRunTool(id: String) {
+            // 文字の操作だけの道具は、パネルを開いたまま続けて押せる
+            val stay = setOf("copy", "paste", "linestart", "lineend", "home", "end", "copyall", "undo")
+            if (id !in stay) closeToolPanel()
+            runTool(id)
+        }
+
+        override fun onPanelChange(items: List<String>) {
+            activeProfile = activeProfile.copy(panel = items)
+            settings.updateProfile(activeProfile)
+        }
+
+        override fun onProfilePick(id: String) {
+            val pkg = currentPackage ?: return
+            settings.appProfiles = if (id == io.github.soichi11208.zinna.settings.Profile.COMMON) {
+                settings.appProfiles - pkg
+            } else {
+                settings.appProfiles + (pkg to (id to appLabel(pkg)))
+            }
+            // 押した処理が終わってから、新しいセットでキーボードを作りなおす
+            clipboardUiHandler.post {
+                if (isInputViewShown) onStartInputView(currentInputEditorInfo, true)
+            }
         }
 
         override fun onNumberSelection() {

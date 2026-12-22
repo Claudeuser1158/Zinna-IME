@@ -55,6 +55,9 @@ class ToolPanelView(
     private val clipTime: (String) -> Long? = { null },
     /** 連番の形・次の番号・自動連番。 */
     private val numbers: io.github.soichi11208.zinna.settings.ImeSettings? = null,
+    /** 今のアプリのセット。 */
+    private val profile: io.github.soichi11208.zinna.settings.Profile? = null,
+    private val appName: () -> String? = { null },
 ) : LinearLayout(context) {
 
     interface Listener {
@@ -79,17 +82,24 @@ class ToolPanelView(
         fun onCalcSave(entry: String) {}
         fun onCalcClear() {}
         fun onNumberSelection() {}
+        fun onRunTool(id: String) {}
+        fun onPanelChange(items: List<String>) {}
+        fun onProfilePick(id: String) {}
         fun onPhrasePin(line: String, pin: Boolean) {}
     }
 
     enum class EditCommand { LEFT, RIGHT, UP, DOWN, LINE_START, LINE_END, SELECT_ALL, COPY, CUT, PASTE, BACKSPACE }
 
-    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME, CALC, NUMBERING }
+    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME, CALC, NUMBERING, MYPANEL, PROFILES }
 
     var mode: Mode = Mode.SYMBOLS
         set(value) {
             field = value
             if (value != Mode.EDIT) selecting = false
+            if (value == Mode.MYPANEL) {
+                panelEditing = false
+                panelSelected = -1
+            }
             if (value == Mode.TIME) pickedHour = -1
             if (value == Mode.DATE) {
                 picked.timeInMillis = System.currentTimeMillis()
@@ -147,6 +157,8 @@ class ToolPanelView(
                 Mode.TIME -> buildTime()
                 Mode.CALC -> buildCalc()
                 Mode.NUMBERING -> buildNumbering()
+                Mode.MYPANEL -> buildMyPanel()
+                Mode.PROFILES -> buildProfiles()
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
@@ -165,6 +177,8 @@ class ToolPanelView(
             Mode.MEMO -> "タスクメモ"
             Mode.CALC -> "電卓"
             Mode.NUMBERING -> "連番入力"
+            Mode.PROFILES -> "アプリごとの切り替え"
+            Mode.MYPANEL -> "マイパネル" + (profile?.let { "（${it.name}）" } ?: "")
             Mode.TIME -> if (pickedHour < 0) "時刻：何時？" else "時刻：${pickedHour}時 何分？"
             Mode.DATE -> null
             else -> null
@@ -207,6 +221,15 @@ class ToolPanelView(
                 clipEditing = !clipEditing
                 rebuild()
             }, headerParams(0.8f))
+            return
+        }
+        if (mode == Mode.MYPANEL) {
+            header.addView(label(title ?: "").apply { typeface = Typeface.DEFAULT_BOLD }, headerParams(2.2f))
+            header.addView(key(if (panelEditing) "✓ 完了" else "✎ 編集", if (panelEditing) accentFill else keyFill, sizeSp = 13f) {
+                panelEditing = !panelEditing
+                panelSelected = -1
+                rebuild()
+            }.apply { setPadding(0, 0, 0, 0) }, headerParams(1f))
             return
         }
         if (mode == Mode.EMOJI) {
@@ -280,7 +303,7 @@ class ToolPanelView(
     // ---- 定型文 -------------------------------------------------------------------------------
 
     /** 定型文で選んでいるタブ。null は最初に開いたとき（★があれば★、なければ「すべて」）。 */
-    private var phraseTab: String? = null
+    private var phraseTab: String? = profile?.phraseTab
 
     /** 見本の形：上にタブ、下に「略称（太字）と本文」のカード。右の📌で★（よく使う）に入れる。 */
     private fun buildPhrases(): View {
@@ -903,6 +926,126 @@ class ToolPanelView(
             3 -> "$m/$d"
             else -> "${y}年${m}月${d}日($w)"
         }
+    }
+
+    // ---- マイパネル ----------------------------------------------------------------------------
+
+    private var panelItems: List<String> = profile?.panel.orEmpty()
+    private var panelEditing = false
+    private var panelSelected = -1
+    private var panelAddTab = 0
+
+    private fun panelKey(item: String, fill: Int, onClick: () -> Unit): TextView {
+        val body = item.drop(2)
+        if (item.startsWith("t:")) {
+            val tile = io.github.soichi11208.zinna.settings.ToolbarTools.tile(body)
+            return key(tile?.second ?: body, fill, sizeSp = 11f, onClick = onClick).apply {
+                setPadding(0, dp(6f), 0, dp(4f))
+                val icon = tile?.let { androidx.core.content.ContextCompat.getDrawable(context, it.first)?.mutate() }
+                icon?.setTint(if (fill == accentFill) theme.onAccent else theme.labelColor)
+                icon?.setBounds(0, 0, dp(20f), dp(20f))
+                setCompoundDrawables(null, icon, null, null)
+            }
+        }
+        val face = if (item.startsWith("p:")) body.substringBefore('|') else body
+        return key(face, fill, sizeSp = if (face.length <= 2) 20f else 12f, onClick = onClick).apply {
+            setPadding(dp(3f), 0, dp(3f), 0)
+            maxLines = 2
+        }
+    }
+
+    private fun panelGrid(column: LinearLayout, items: List<String>, make: (Int, String) -> View) {
+        items.withIndex().chunked(4).forEach { chunk ->
+            val cells: List<Pair<View, Float>> = chunk.map { (i, item) -> make(i, item) to 1f }
+            column.addView(row(cells + List(4 - chunk.size) { View(context) to 1f }), LayoutParams(LayoutParams.MATCH_PARENT, dp(52f)))
+        }
+    }
+
+    private fun setPanel(items: List<String>) {
+        panelItems = items
+        listener.onPanelChange(items)
+        rebuild()
+    }
+
+    private fun buildMyPanel(): View {
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        if (panelItems.isEmpty()) column.addView(hint("「✎ 編集」で、ツール・定型文・絵文字・記号を好きなように集められます"))
+        panelGrid(column, panelItems) { i, item ->
+            panelKey(item, if (panelEditing && i == panelSelected) accentFill else keyFill) {
+                val body = item.drop(2)
+                when {
+                    panelEditing -> {
+                        panelSelected = if (panelSelected == i) -1 else i
+                        rebuild()
+                    }
+                    item.startsWith("t:") -> listener.onRunTool(body)
+                    item.startsWith("p:") -> listener.onToolText(body.substringAfter('|'), 0, close = true)
+                    else -> listener.onToolText(body, if (body.length == 2 && body[0] in OPENERS) 1 else 0, close = false)
+                }
+            }
+        }
+        if (panelEditing) {
+            val sel = panelSelected
+            if (sel in panelItems.indices) {
+                fun move(d: Int) {
+                    val to = sel + d
+                    if (to !in panelItems.indices) return
+                    panelSelected = to
+                    setPanel(panelItems.toMutableList().apply { add(to, removeAt(sel)) })
+                }
+                column.addView(row(listOf(
+                    key("◀ 前へ", modifierFill, sizeSp = 13f) { move(-1) } to 1f,
+                    key("後ろへ ▶", modifierFill, sizeSp = 13f) { move(1) } to 1f,
+                    key("✕ 外す", modifierFill, sizeSp = 13f) {
+                        panelSelected = -1
+                        setPanel(panelItems.filterIndexed { i, _ -> i != sel })
+                    } to 1f,
+                )), LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)))
+            } else {
+                column.addView(hint("上のボタンをタップすると、並べかえと「外す」。下をタップすると足せます"))
+            }
+            val names = listOf("ツール", "定型文", "絵文字", "記号")
+            column.addView(row(names.mapIndexed { i, name ->
+                key(name, if (i == panelAddTab) accentFill else modifierFill, sizeSp = 12f) { panelAddTab = i; rebuild() }
+                    .apply { setPadding(0, 0, 0, 0) } to 1f
+            }), LayoutParams(LayoutParams.MATCH_PARENT, dp(38f)))
+            fun chars(sets: List<Pair<String, String>>) = sets.flatMap { it.second.split(' ') }.filter { it.isNotBlank() }
+            val source = when (panelAddTab) {
+                0 -> io.github.soichi11208.zinna.settings.ToolbarTools.all.map { "t:" + it.id }.filter { it != "t:mypanel" && it != "t:symbol" }
+                1 -> phrases.map { "p:$it" }
+                2 -> (favoriteEmojis() + chars(EMOJI_SETS.take(EMOJI_COUNT))).map { "s:$it" }
+                else -> (symbols + chars(EMOJI_SETS.drop(EMOJI_COUNT))).map { "s:$it" }
+            }.distinct().filter { it !in panelItems }
+            panelGrid(column, source) { _, item -> panelKey(item, keyFill) { setPanel(panelItems + item) } }
+        }
+        return ScrollView(context).apply {
+            addView(column)
+            // 足したり動かしたりしても、見ていた場所のまま
+            val y = panelScrollY
+            if (panelEditing) post { scrollTo(0, y) }
+            setOnScrollChangeListener { _, _, now, _, _ -> panelScrollY = now }
+        }
+    }
+
+    private var panelScrollY = 0
+
+    // ---- アプリごとの切り替え --------------------------------------------------------------------
+
+    private fun buildProfiles(): View {
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        val all = numbers?.profiles.orEmpty()
+        val app = appName() ?: "このアプリ"
+        column.addView(hint("「$app」で使うセットを選んでください。次からは、このアプリを開くと自動で切り替わります"))
+        all.chunked(3).forEach { chunk ->
+            val cells: List<Pair<View, Float>> = chunk.map { p ->
+                val on = p.id == profile?.id
+                key(p.name, if (on) accentFill else keyFill, sizeSp = 15f, bold = on) { listener.onProfilePick(p.id) }
+                    .apply { setPadding(dp(2f), 0, dp(2f), 0) } to 1f
+            }
+            column.addView(row(cells + List(3 - chunk.size) { View(context) to 1f }), LayoutParams(LayoutParams.MATCH_PARENT, dp(52f)))
+        }
+        column.addView(hint("色・ツールの並び・最初に開く定型文は、設定の「アプリごとの切り替え」で変えられます"))
+        return ScrollView(context).apply { addView(column) }
     }
 
     // ---- 連番 ----------------------------------------------------------------------------------
