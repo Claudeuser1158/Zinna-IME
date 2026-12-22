@@ -292,6 +292,23 @@ class ImeSettings(context: Context) {
         bumpRevision()
     }
 
+    /** 英数パネルが動ける透明な場所の高さ（dp）。 */
+    var floatAreaDp: Float
+        get() = prefs.getFloat("float_area_dp", 300f)
+        set(value) {
+            prefs.edit().putFloat("float_area_dp", value.coerceIn(200f, 600f)).apply()
+            bumpRevision()
+        }
+
+    /** キーボードが止まってしまったときの記録。次に開けるよう、英数パネルは出さない状態に戻す。 */
+    fun recordCrash(text: String) {
+        prefs.edit().putString("last_crash", text).putBoolean(KEY_FLOAT_VISIBLE, false).commit()
+    }
+
+    var lastCrash: String?
+        get() = prefs.getString("last_crash", null)
+        set(value) = prefs.edit().putString("last_crash", value).apply()
+
     /** サブキーボード（記号・英数…の段）の高さと文字の大きさ。メインのキーを押しやすくするため、初期は小さめ。 */
     var barScale: Float
         get() = prefs.getFloat(KEY_BAR_SCALE, 0.72f)

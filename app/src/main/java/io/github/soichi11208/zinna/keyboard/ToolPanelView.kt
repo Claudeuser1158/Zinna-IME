@@ -81,6 +81,10 @@ class ToolPanelView(
             field = value
             if (value != Mode.EDIT) selecting = false
             if (value == Mode.TIME) pickedHour = -1
+            if (value == Mode.DATE) {
+                picked.timeInMillis = System.currentTimeMillis()
+                dateCalendar = false
+            }
             rebuild()
         }
 
@@ -99,8 +103,8 @@ class ToolPanelView(
     private val gap = dp(theme.keyGapDp.coerceAtLeast(2f))
 
     /** キーの面の色。flatKeys のテーマでも押せる場所が分かるよう、うっすら面を付ける。 */
-    private val keyFill = if (theme.flatKeys) ColorUtils.setAlphaComponent(theme.labelColor, 0x1F) else theme.keyColor
-    private val modifierFill = if (theme.flatKeys) ColorUtils.setAlphaComponent(theme.labelColor, 0x33) else theme.modifierKeyColor
+    private val keyFill = if (theme.cardKeys) theme.keyColor else if (theme.flatKeys) ColorUtils.setAlphaComponent(theme.labelColor, 0x1F) else theme.keyColor
+    private val modifierFill = if (theme.cardKeys) theme.modifierKeyColor else if (theme.flatKeys) ColorUtils.setAlphaComponent(theme.labelColor, 0x33) else theme.modifierKeyColor
     private val accentFill = theme.flickGuideColor
 
     init {
@@ -154,12 +158,28 @@ class ToolPanelView(
             else -> null
         }
         if (mode == Mode.DATE) {
-            header.addView(key("◀", keyFill, sizeSp = 16f) { shiftMonth(-1) }, headerParams(0.8f))
-            header.addView(label("${shown.get(java.util.Calendar.YEAR)}年${shown.get(java.util.Calendar.MONTH) + 1}月").apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            if (dateCalendar) {
+                header.addView(key("◀", keyFill, sizeSp = 16f) { shiftMonth(-1) }, headerParams(0.8f))
+                header.addView(label("${shown.get(java.util.Calendar.YEAR)}年${shown.get(java.util.Calendar.MONTH) + 1}月").apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }, headerParams(1.6f))
+                header.addView(key("▶", keyFill, sizeSp = 16f) { shiftMonth(1) }, headerParams(0.8f))
+                header.addView(key("一覧", modifierFill, sizeSp = 13f) { dateCalendar = false; rebuild() }, headerParams(0.9f))
+                return
+            }
+            header.addView(label("日付・時刻").apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 typeface = Typeface.DEFAULT_BOLD
-            }, headerParams(2f))
-            header.addView(key("▶", keyFill, sizeSp = 16f) { shiftMonth(1) }, headerParams(0.8f))
+            }, headerParams(1.6f))
+            header.addView(key("カレンダー", modifierFill, sizeSp = 12f) {
+                shown.timeInMillis = picked.timeInMillis
+                shown.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                dateCalendar = true
+                rebuild()
+            }.apply { setPadding(0, 0, 0, 0) }, headerParams(1.2f))
+            header.addView(key("時刻を選ぶ", modifierFill, sizeSp = 12f) { mode = Mode.TIME }
+                .apply { setPadding(0, 0, 0, 0) }, headerParams(1.2f))
             return
         }
         if (mode == Mode.CLIPBOARD) {
@@ -288,8 +308,10 @@ class ToolPanelView(
                 rebuild()
             } to 1f)),
             row(listOf(
-                key("コピー", modifierFill, sizeSp = 14f) { edit(EditCommand.COPY); selecting = false; rebuild() } to 1f,
-                key("切り取り", modifierFill, sizeSp = 14f) { edit(EditCommand.CUT); selecting = false; rebuild() } to 1f,
+                key("コピー", modifierFill, sizeSp = 13f) { edit(EditCommand.COPY); selecting = false; rebuild() }
+                    .apply { setPadding(0, 0, 0, 0) } to 1f,
+                key("切り取り", modifierFill, sizeSp = 13f) { edit(EditCommand.CUT); selecting = false; rebuild() }
+                    .apply { setPadding(0, 0, 0, 0) } to 1f,
             )),
             row(listOf(key("貼り付け", modifierFill, sizeSp = 14f) { edit(EditCommand.PASTE); selecting = false; rebuild() } to 1f)),
         ))
@@ -438,7 +460,13 @@ class ToolPanelView(
 
     /** 「記号」ボタンから開いたときは、記号の分類から見せる。 */
     fun showSymbolsFirst() {
-        emojiCategory = EMOJI_COUNT
+        emojiCategory = -2
+        emojiScrollY = 0
+    }
+
+    /** 「絵文字」から開いたときは、お気に入りから見せる。 */
+    fun showFavoritesFirst() {
+        emojiCategory = 0
         emojiScrollY = 0
     }
 
@@ -451,6 +479,15 @@ class ToolPanelView(
      */
     private fun buildEmoji(): View {
         val favorites = favoriteEmojis()
+        // いちばん上に「★お気に入り」と「よく使う記号」
+        val extra = buildList {
+            add("★お気に入り" to favorites.joinToString(" "))
+            if (symbols.isNotEmpty()) add("よく使う記号" to symbols.joinToString(" "))
+        }
+        val sets = extra + EMOJI_SETS
+        val emojiEnd = extra.size + EMOJI_COUNT
+        if (emojiCategory == -2) emojiCategory = emojiEnd
+        if (emojiCategory !in sets.indices) emojiCategory = 0
         val column = LinearLayout(context).apply { orientation = VERTICAL }
         val chips = ArrayList<TextView>()
         val headers = ArrayList<View>()
@@ -467,22 +504,31 @@ class ToolPanelView(
             }
         }
 
-        listOf(0 until EMOJI_COUNT, EMOJI_COUNT until EMOJI_SETS.size).forEach { range ->
+        // 分類ボタン：1段目は お気に入り＋絵文字、2段目は 記号
+        listOf(0 until emojiEnd, emojiEnd until sets.size).forEach { range ->
             val line = LinearLayout(context).apply { orientation = HORIZONTAL }
             for (i in range) {
-                val chip = key(EMOJI_SETS[i].first, keyFill, sizeSp = 12f) {
+                val name = sets[i].first.let { if (it == "★お気に入り") "★" else if (it == "よく使う記号") "よく使う" else it }
+                val chip = key(name, keyFill, sizeSp = 12f) {
                     highlight(i)
                     headers.getOrNull(i)?.let { h -> scroll.smoothScrollTo(0, h.top) }
                 }.apply { setPadding(dp(2f), 0, dp(2f), 0) }
                 chips += chip
-                line.addView(chip, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { setMargins(gap, gap, gap, gap) })
+                line.addView(chip, LayoutParams(0, LayoutParams.MATCH_PARENT, if (name.length >= 4) 1.4f else 1f).apply { setMargins(gap, gap, gap, gap) })
             }
             column.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, dp(32f)))
         }
-        if (starMode) column.addView(hint("タップしたものが、サブキーボードの😊に入ります（色つきはもう入っているもの）"))
+        if (starMode) column.addView(hint("タップで★お気に入りに入れる／外す（色つきは入っているもの）。長押しでも同じことができます"))
+
+        fun toggleFavorite(e: String, fav: Boolean, scrollY: Int) {
+            listener.onEmojiFavorite(e, !fav)
+            emojiScrollY = scrollY
+            android.widget.Toast.makeText(context, if (fav) "★から外しました" else "★お気に入りに入れました", android.widget.Toast.LENGTH_SHORT).show()
+            rebuild()
+        }
 
         val grid = LinearLayout(context).apply { orientation = VERTICAL }
-        EMOJI_SETS.forEachIndexed { index, (name, items) ->
+        sets.forEachIndexed { index, (name, items) ->
             val header = label(name).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -491,20 +537,26 @@ class ToolPanelView(
             }
             headers += header
             grid.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(20f)))
-            items.split(' ').filter { it.isNotBlank() }.chunked(8).forEach { chunk ->
+            val list = items.split(' ').filter { it.isNotBlank() }
+            if (list.isEmpty() && index == 0) {
+                grid.addView(hint("絵文字や記号を長押しすると、ここに入ります"))
+            }
+            list.chunked(8).forEach { chunk ->
                 val row = LinearLayout(context).apply { orientation = HORIZONTAL }
                 chunk.forEach { e ->
                     val fav = e in favorites
                     val fill = if (starMode && fav) accentFill else keyFill
                     row.addView(key(e, fill, sizeSp = if (e.length >= 2 && !Character.isSurrogate(e[0])) 15f else 22f) {
-                        if (starMode) {
-                            listener.onEmojiFavorite(e, !fav)
-                            emojiScrollY = scroll.scrollY
-                            rebuild()
-                        } else {
-                            listener.onToolText(e, 0, close = false)
+                        if (starMode) toggleFavorite(e, fav, scroll.scrollY)
+                        else listener.onToolText(e, 0, close = false)
+                    }.apply {
+                        setPadding(0, 0, 0, 0)
+                        setOnLongClickListener {
+                            if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            toggleFavorite(e, fav, scroll.scrollY)
+                            true
                         }
-                    }.apply { setPadding(0, 0, 0, 0) }, cell(1f, dp(42f)))
+                    }, cell(1f, dp(42f)))
                 }
                 repeat(8 - chunk.size) { row.addView(View(context), cell(1f, dp(42f))) }
                 grid.addView(row)
@@ -539,10 +591,119 @@ class ToolPanelView(
         rebuild()
     }
 
-    private fun buildDate(): View {
+    /** 日付・時刻パネルで選んでいる日。 */
+    private val picked: java.util.Calendar = java.util.Calendar.getInstance()
+    /** true のときは月のカレンダーから日を選ぶ。 */
+    private var dateCalendar = false
+
+    private fun buildDate(): View = if (dateCalendar) buildCalendar() else buildDateList()
+
+    private fun buildDateList(): View {
+        val scroll = ScrollView(context)
+        val column = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(gap, 0, gap, gap)
+        }
+        scroll.addView(column)
+        val y = picked.get(java.util.Calendar.YEAR)
+        val m = picked.get(java.util.Calendar.MONTH) + 1
+        val d = picked.get(java.util.Calendar.DAY_OF_MONTH)
+        val wIndex = picked.get(java.util.Calendar.DAY_OF_WEEK) - 1
+        val w = WEEKDAYS[wIndex]
+
+        // 大きな日付（左右で1日ずつ）
+        val big = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = keyBackground(keyFill)
+        }
+        fun shiftDay(delta: Int) {
+            picked.add(java.util.Calendar.DAY_OF_MONTH, delta)
+            rebuild()
+        }
+        big.addView(key("＜", keyFill, sizeSp = 20f) { shiftDay(-1) }.apply { setPadding(0, 0, 0, 0) },
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        big.addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            addView(label("${y}年${m}月").apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); alpha = 0.75f })
+            addView(label(d.toString()).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+                typeface = Typeface.DEFAULT_BOLD
+                includeFontPadding = false
+            })
+            addView(label(w + "曜日").apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(weekdayColor(wIndex)) })
+        }, LayoutParams(0, LayoutParams.MATCH_PARENT, 3f))
+        big.addView(key("＞", keyFill, sizeSp = 20f) { shiftDay(1) }.apply { setPadding(0, 0, 0, 0) },
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        column.addView(big, LayoutParams(LayoutParams.MATCH_PARENT, dp(92f)).apply { setMargins(gap, gap, gap, gap) })
+
+        // 昨日・今日・明日・明後日
+        val today = java.util.Calendar.getInstance()
+        fun daysFromToday(): Int {
+            val a = java.util.Calendar.getInstance().apply { set(y, m - 1, d, 12, 0, 0) }
+            val b = java.util.Calendar.getInstance().apply {
+                set(today.get(java.util.Calendar.YEAR), today.get(java.util.Calendar.MONTH), today.get(java.util.Calendar.DAY_OF_MONTH), 12, 0, 0)
+            }
+            return Math.round((a.timeInMillis - b.timeInMillis) / 86_400_000.0).toInt()
+        }
+        val rel = daysFromToday()
+        column.addView(row(listOf(-1 to "昨日", 0 to "今日", 1 to "明日", 2 to "明後日").map { (delta, name) ->
+            key(name, if (rel == delta) accentFill else keyFill, sizeSp = 14f) {
+                picked.timeInMillis = System.currentTimeMillis()
+                picked.add(java.util.Calendar.DAY_OF_MONTH, delta)
+                rebuild()
+            }.apply { setPadding(0, 0, 0, 0) } to 1f
+        }), LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)))
+
+        fun item(text: String) = column.addView(key(text, keyFill, sizeSp = 15f, gravity = Gravity.CENTER_VERTICAL or Gravity.START) {
+            listener.onToolText(text, 0, close = true)
+        }, LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)).apply { setMargins(gap, gap, gap, gap) })
+        fun section(text: String) = column.addView(label(text).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            alpha = 0.75f
+            setPadding(dp(6f), dp(6f), 0, dp(2f))
+        })
+
+        section("日付（タップで入力）")
+        val mm = "%02d".format(m)
+        val dd = "%02d".format(d)
+        listOf(
+            "$m/$d（$w）",
+            "$y/$m/$d",
+            "${y}年${m}月${d}日（$w）",
+            "${m}月${d}日（$w）",
+            "${m}月${d}日",
+            "$y$mm$dd",
+        ).forEach { item(it) }
+
+        val now = java.util.Calendar.getInstance()
+        val hh = now.get(java.util.Calendar.HOUR_OF_DAY)
+        val mi = now.get(java.util.Calendar.MINUTE)
+        val ampm = if (hh < 12) "午前" else "午後"
+        val h12 = if (hh % 12 == 0) 12 else hh % 12
+        section("今の時刻")
+        listOf(
+            "$hh:%02d".format(mi),
+            "${hh}時${mi}分",
+            "$ampm${h12}時${mi}分",
+        ).forEach { item(it) }
+        section("日付＋時刻")
+        listOf(
+            "$m/$d（$w） $hh:%02d".format(mi),
+            "${m}月${d}日（$w）${hh}時${mi}分",
+            "$y/$m/$d $hh:%02d".format(mi),
+        ).forEach { item(it) }
+        column.addView(key("ほかの時刻を選ぶ", modifierFill, sizeSp = 14f) { mode = Mode.TIME },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(42f)).apply { setMargins(gap, dp(6f), gap, gap) })
+        return scroll
+    }
+
+    /** 月のカレンダー。日をタップすると、その日を選んで一覧に戻る。 */
+    private fun buildCalendar(): View {
         val column = LinearLayout(context).apply { orientation = VERTICAL }
         val today = java.util.Calendar.getInstance()
-        // 曜日
         val week = LinearLayout(context).apply { orientation = HORIZONTAL }
         WEEKDAYS.forEachIndexed { i, w ->
             week.addView(label(w).apply {
@@ -551,7 +712,6 @@ class ToolPanelView(
             }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
         column.addView(week, LayoutParams(LayoutParams.MATCH_PARENT, dp(20f)))
-        // 日にち
         val first = shown.clone() as java.util.Calendar
         val offset = first.get(java.util.Calendar.DAY_OF_WEEK) - 1
         val days = first.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
@@ -568,8 +728,10 @@ class ToolPanelView(
                     today.get(java.util.Calendar.MONTH) == shown.get(java.util.Calendar.MONTH) &&
                     today.get(java.util.Calendar.DAY_OF_MONTH) == day
                 val view = key(day.toString(), if (isToday) accentFill else keyFill, sizeSp = 15f) {
-                    val date = (shown.clone() as java.util.Calendar).apply { set(java.util.Calendar.DAY_OF_MONTH, day) }
-                    listener.onToolText(formatDate(date), 0, close = true)
+                    picked.timeInMillis = shown.timeInMillis
+                    picked.set(java.util.Calendar.DAY_OF_MONTH, day)
+                    dateCalendar = false
+                    rebuild()
                 }.apply {
                     setPadding(0, 0, 0, 0)
                     if (!isToday) setTextColor(weekdayColor(i))
@@ -580,22 +742,6 @@ class ToolPanelView(
             grid.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
         column.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        // 今日・明日・書式
-        val bottom = row(listOf(
-            key("今日", modifierFill, sizeSp = 14f) {
-                listener.onToolText(formatDate(java.util.Calendar.getInstance()), 0, close = true)
-            } to 1f,
-            key("明日", modifierFill, sizeSp = 14f) {
-                val d = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_MONTH, 1) }
-                listener.onToolText(formatDate(d), 0, close = true)
-            } to 1f,
-            key("書式：" + formatDate(java.util.Calendar.getInstance()), keyFill, sizeSp = 13f) {
-                dateFormat = (dateFormat + 1) % DATE_FORMATS
-                listener.onDateFormatChanged(dateFormat)
-                rebuild()
-            } to 2f,
-        ))
-        column.addView(bottom, LayoutParams(LayoutParams.MATCH_PARENT, dp(44f)))
         return column
     }
 

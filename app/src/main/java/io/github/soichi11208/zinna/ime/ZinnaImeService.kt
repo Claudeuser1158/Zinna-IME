@@ -155,6 +155,7 @@ class ZinnaImeService : InputMethodService() {
         repository = LayoutRepository(this)
         settings = ImeSettings(this)
         settings.migrateToV2IfNeeded()
+        installCrashRecorder()
         session = ConversionSession(this)
         zenzai = ZenzaiEngine(this) {
             Toast.makeText(this, "zenzai-plusの処理に失敗しました。かな入力は引き続き利用できます", Toast.LENGTH_LONG).show()
@@ -346,12 +347,14 @@ class ZinnaImeService : InputMethodService() {
             clipChildren = false
             addView(area, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel.AREA_HEIGHT_DP * resources.displayMetrics.density).toInt(),
+                // 設定の高さ。ただし画面の半分は超えない
+                (settings.floatAreaDp * resources.displayMetrics.density).toInt()
+                    .coerceAtMost((resources.displayMetrics.heightPixels * 0.5f).toInt()),
             ))
             addView(root, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         // ピン留めしたまま閉じたパネルは、次に開いたときも出しておく
-        if (settings.floatState.pinned && settings.floatVisible) area.post { showFloating() }
+        if (settings.floatState.pinned && settings.floatVisible) area.post { safely("restore") { showFloating() } }
         return outer
     }
 
@@ -367,6 +370,37 @@ class ZinnaImeService : InputMethodService() {
     private var floatArea: android.widget.FrameLayout? = null
     private var floatPanel: io.github.soichi11208.zinna.keyboard.FloatingAlnumPanel? = null
     private var dragBase: Pair<Int, Int>? = null
+
+    /** 止まってしまったときに原因を残し、次は英数パネルを出さずに開けるようにする。 */
+    private fun installCrashRecorder() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        if (previous is CrashRecorder) return
+        Thread.setDefaultUncaughtExceptionHandler(CrashRecorder(settings, previous))
+    }
+
+    private class CrashRecorder(
+        val settings: ImeSettings,
+        val previous: Thread.UncaughtExceptionHandler?,
+    ) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            runCatching {
+                val time = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.JAPAN).format(java.util.Date())
+                settings.recordCrash("$time\n" + android.util.Log.getStackTraceString(e).take(5000))
+            }
+            previous?.uncaughtException(t, e)
+        }
+    }
+
+    /** 英数パネルまわりで何か起きても、キーボードごと止めない。 */
+    private inline fun safely(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            android.util.Log.e("ZinnaFloat", what, e)
+            val time = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.JAPAN).format(java.util.Date())
+            settings.lastCrash = "$time（止まらずに続行）$what\n" + android.util.Log.getStackTraceString(e).take(3000)
+        }
+    }
 
     private fun toggleFloating() {
         if (floatArea == null) {
@@ -408,48 +442,53 @@ class ZinnaImeService : InputMethodService() {
 
     /** 保存してある割合の位置に置く。ドッキング中は、かなキーボードのすぐ上に横いっぱいで置く。 */
     private fun positionFloating() {
-        val area = floatArea ?: return
-        val panel = floatPanel ?: return
-        if (panel.visibility != View.VISIBLE || area.width == 0) return
-        val state = panel.state
-        val width = panel.panelWidth(area.width)
-        panel.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(area.height, View.MeasureSpec.AT_MOST),
-        )
-        val h = panel.measuredHeight
-        val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
-        lp.width = width
-        lp.leftMargin = if (state.docked) 0 else ((area.width - width) * state.x).toInt().coerceAtLeast(0)
-        lp.topMargin = if (state.docked) (area.height - h).coerceAtLeast(0) else ((area.height - h) * state.y).toInt().coerceAtLeast(0)
-        panel.layoutParams = lp
+        safely("positionFloating") {
+            val area = floatArea ?: return@safely
+            val panel = floatPanel ?: return@safely
+            if (panel.visibility != View.VISIBLE || area.width == 0) return@safely
+            val state = panel.state
+            val width = panel.panelWidth(area.width)
+            panel.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(area.height, View.MeasureSpec.AT_MOST),
+            )
+            val h = panel.measuredHeight
+            val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
+            lp.width = width
+            lp.leftMargin = if (state.docked) 0 else ((area.width - width) * state.x).toInt().coerceAtLeast(0)
+            lp.topMargin = if (state.docked) (area.height - h).coerceAtLeast(0) else ((area.height - h) * state.y).toInt().coerceAtLeast(0)
+            panel.layoutParams = lp
+        }
     }
 
     /** 見出しをつまんで動かす。離したら、置き場所に対する割合で位置を覚える。 */
     private fun dragFloating(dx: Float, dy: Float, finished: Boolean) {
-        val area = floatArea ?: return
-        val panel = floatPanel ?: return
-        val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
-        if (dragBase == null) {
-            if (panel.state.docked) {
-                // つまんで動かしたら、ドッキングは外して自由に動かせるようにする
-                lp.width = (resources.displayMetrics.density * 300 * panel.state.scale).toInt().coerceAtMost(area.width)
+        safely("dragFloating") {
+            val area = floatArea ?: return@safely
+            val panel = floatPanel ?: return@safely
+            val lp = panel.layoutParams as android.widget.FrameLayout.LayoutParams
+            if (dragBase == null) {
+                if (panel.state.docked) {
+                    // つまんで動かしたら、ドッキングは外して自由に動かせるようにする
+                    lp.width = (resources.displayMetrics.density * 300 * panel.state.scale).toInt().coerceAtMost(area.width)
+                }
+                dragBase = lp.leftMargin to lp.topMargin
             }
-            dragBase = lp.leftMargin to lp.topMargin
-        }
-        val (bx, by) = dragBase ?: return
-        val w = lp.width.takeIf { it > 0 } ?: panel.width
-        val h = panel.height
-        lp.leftMargin = (bx + dx).toInt().coerceIn(0, (area.width - w).coerceAtLeast(0))
-        lp.topMargin = (by + dy).toInt().coerceIn(0, (area.height - h).coerceAtLeast(0))
-        panel.layoutParams = lp
-        if (finished) {
-            dragBase = null
-            val fx = if (area.width - w > 0) lp.leftMargin.toFloat() / (area.width - w) else 0.5f
-            val fy = if (area.height - h > 0) lp.topMargin.toFloat() / (area.height - h) else 1f
-            val next = panel.state.copy(docked = false, x = fx, y = fy)
-            settings.floatState = next
-            panel.setState(next)
+            val (bx, by) = dragBase ?: return@safely
+            val w = lp.width.takeIf { it > 0 } ?: panel.width
+            val h = panel.height
+            lp.leftMargin = (bx + dx).toInt().coerceIn(0, (area.width - w).coerceAtLeast(0))
+            lp.topMargin = (by + dy).toInt().coerceIn(0, (area.height - h).coerceAtLeast(0))
+            panel.layoutParams = lp
+            if (finished) {
+                dragBase = null
+                val fx = if (area.width - w > 0) lp.leftMargin.toFloat() / (area.width - w) else 0.5f
+                val fy = if (area.height - h > 0) lp.topMargin.toFloat() / (area.height - h) else 1f
+                val next = panel.state.copy(docked = false, x = fx, y = fy)
+                settings.floatState = next
+                // 指を離した処理の途中で見出しを作りなおさないよう、少しあとで
+                panel.post { safely("setState") { panel.setState(next); positionFloating() } }
+            }
         }
     }
 
@@ -466,10 +505,16 @@ class ZinnaImeService : InputMethodService() {
         outInsets.visibleTopInsets = top
         outInsets.touchableInsets = android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
         outInsets.touchableRegion.set(loc[0], top, loc[0] + kb.width, top + kb.height)
-        floatPanel?.takeIf { it.visibility == View.VISIBLE && it.isShown }?.let { p ->
-            val pl = IntArray(2)
-            p.getLocationInWindow(pl)
-            outInsets.touchableRegion.op(pl[0], pl[1], pl[0] + p.width, pl[1] + p.height, android.graphics.Region.Op.UNION)
+        safely("insets") {
+            floatPanel?.takeIf { it.visibility == View.VISIBLE && it.isShown && it.width > 0 }?.let { p ->
+                val pl = IntArray(2)
+                p.getLocationInWindow(pl)
+                // かなキーボードに重なる分は数えない（キーボードの上端で切る）
+                val bottom = minOf(pl[1] + p.height, top)
+                if (bottom > pl[1]) {
+                    outInsets.touchableRegion.op(pl[0], pl[1], pl[0] + p.width, bottom, android.graphics.Region.Op.UNION)
+                }
+            }
         }
         area.hashCode()
     }
@@ -653,7 +698,7 @@ class ZinnaImeService : InputMethodService() {
             }
 
             is KeyAction.OpenTool -> when (action.name) {
-                "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
+                "emoji" -> { toolPanel?.showFavoritesFirst(); openToolPanel(ToolPanelView.Mode.EMOJI) }
                 "clipboard" -> openToolPanel(ToolPanelView.Mode.CLIPBOARD)
                 "scratch" -> toggleScratch()
                 "alnum" -> toggleFloating()
@@ -1131,7 +1176,7 @@ class ZinnaImeService : InputMethodService() {
         var height = keyboard.height.takeIf { it > 0 } ?: keyboard.measuredHeight
         // クリップボード・メモ・絵文字は、上のサブキーボードと候補の段の場所まで使って広く出す
         val full = mode == ToolPanelView.Mode.CLIPBOARD || mode == ToolPanelView.Mode.MEMO ||
-            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC
+            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC || mode == ToolPanelView.Mode.DATE
         if (full) {
             stationeryBar?.takeIf { it.visibility == View.VISIBLE }?.let {
                 height += it.height
@@ -1173,7 +1218,7 @@ class ZinnaImeService : InputMethodService() {
             "copyall" -> copyAll()
             "clearall" -> clearAll()
             "apps" -> openToolPanel(ToolPanelView.Mode.APPS)
-            "emoji" -> openToolPanel(ToolPanelView.Mode.EMOJI)
+            "emoji" -> { toolPanel?.showFavoritesFirst(); openToolPanel(ToolPanelView.Mode.EMOJI) }
             "symbol" -> {
                 toolPanel?.showSymbolsFirst()
                 openToolPanel(ToolPanelView.Mode.EMOJI)

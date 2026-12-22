@@ -98,6 +98,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
     ) {
         Text("zinna-IME", style = MaterialTheme.typography.headlineMedium)
 
+        CrashCard()
         ChangesCard()
 
         InfoCard(title = "変換エンジン", body = engineStatus)
@@ -420,6 +421,7 @@ private fun KeyboardCard() {
     var barScale by remember { mutableStateOf(settings.barScale) }
     var floating by remember { mutableStateOf(settings.floatingAlnum) }
     var stripScale by remember { mutableStateOf(settings.stripScale) }
+    var floatArea by remember { mutableStateOf(settings.floatAreaDp) }
     var haptics by remember { mutableStateOf(settings.keyHaptics) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -556,18 +558,57 @@ private fun KeyboardCard() {
                 onValueChangeFinished = { settings.stripScale = stripScale },
                 valueRange = 0.6f..1.2f,
             )
+            Text(
+                "英数パネルが動ける高さ  ${floatArea.toInt()}dp",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text("かなキーボードの上の、英数パネルを置ける場所の高さ。大きくすると画面の上のほうまで動かせます",
+                style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = floatArea,
+                onValueChange = { floatArea = it },
+                onValueChangeFinished = { settings.floatAreaDp = floatArea },
+                valueRange = 200f..600f,
+            )
+        }
+    }
+}
+
+/** キーボードが止まったときの記録。あれば一番上に出して、コピーして送れるようにする。 */
+@Composable
+private fun CrashCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var crash by remember { mutableStateOf(settings.lastCrash) }
+    val text = crash ?: return
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("キーボードが止まったときの記録", style = MaterialTheme.typography.titleMedium)
+            Text("「コピー」してClaudeに貼ると、原因を調べられます", style = MaterialTheme.typography.bodySmall)
+            Text(text.take(600), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", text))
+                }) { Text("コピー") }
+                OutlinedButton(onClick = {
+                    settings.lastCrash = null
+                    crash = null
+                }) { Text("消す") }
+            }
         }
     }
 }
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "英数パネルは、かなキーを押しても消えない（しまうのは ✕ か ＿。⤢ の「自動収納」をオンにしたときだけ自動で消える）",
-    "新しい見た目：キーは白いカード型、改行は緑、⌫・↶・◀・▶ はアイコンに",
-    "◀ と ▶ を別々のキーに（同じ場所で左右半分ずつ）",
-    "ツールの段：アイコンの下に名前（貼付・定型・絵文字・記号・日付・電卓…）",
-    "英数パネル：緑の見出し（つまんで移動）、📌ピン・⤢設定・－最小化・✕閉じる。左下の「123」でテンキー、テンキーの「ABC」で戻る",
-    "キーの形は設定「色とキーの形」で選べる（カード・文字だけ・枠線・ボタン）。見本に近い色は「ミント」",
+    "英数パネルが動ける高さを、設定「キーボード」のスライダーで変えられる（200〜600dp）",
+    "英数パネルをかなキーボードに近づけたときに、キーボードごと消えないように対策（止まったときは、この画面の一番上に記録が出ます）",
+    "絵文字・記号の一覧：いちばん上に「★お気に入り」と「よく使う記号」。ツールの「絵文字」はここから開く",
+    "絵文字・記号を長押しすると、お気に入りに入れる／外す",
+    "日付：大きな日付の左右（＜＞）で1日ずつ、昨日・今日・明日・明後日。いろいろな書き方をタップで入力",
+    "日付の下に時刻も：今の時刻（21:56・21時56分・午後9時56分）と、日付＋時刻。「時刻を選ぶ」で好きな時刻",
+    "テキスト編集：「コピー」「切り取り」が「コ…」「切…」と切れないように",
 )
 
 @Composable
