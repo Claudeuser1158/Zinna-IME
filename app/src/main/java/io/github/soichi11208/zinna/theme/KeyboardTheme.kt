@@ -41,7 +41,19 @@ data class KeyboardTheme(
     val keyOutline: Boolean = false,
     /** カード型：白いキーにやわらかい影、改行はアクセント色、機能キーはアイコンで描く。 */
     val cardKeys: Boolean = false,
+    /** 背景をグラデーションにするときの右下の色。0 なら [backgroundColor] だけ。 */
+    @Serializable(with = ColorAsStringSerializer::class) val backgroundEndColor: Int = 0,
+    /** 枠線の色。0 なら文字の色を薄くして使う。 */
+    @Serializable(with = ColorAsStringSerializer::class) val outlineColor: Int = 0,
 ) {
+    /** アクセント色の上にのせる文字の色。明るいアクセントなら濃い文字にする。 */
+    val onAccent: Int
+        get() = when {
+            androidx.core.graphics.ColorUtils.calculateLuminance(flickGuideColor) < 0.45 -> Color.WHITE
+            androidx.core.graphics.ColorUtils.calculateLuminance(labelColor or (0xFF shl 24)) < 0.3 -> labelColor
+            else -> Color.parseColor("#1B1C1E")
+        }
+
     /**
      * True-black variant for OLED panels, where a black pixel is an unlit pixel.
      *
@@ -50,6 +62,7 @@ data class KeyboardTheme(
      */
     fun asPureBlack(): KeyboardTheme = copy(
         backgroundColor = Color.BLACK,
+        backgroundEndColor = 0,
         candidateBackgroundColor = Color.BLACK,
         keyColor = Color.BLACK,
         modifierKeyColor = Color.BLACK,

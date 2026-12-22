@@ -26,6 +26,7 @@ object ToolbarTools {
         Tool("date", "📅", "日付"),
         Tool("time", "🕒", "時刻"),
         Tool("calc", "🧮", "電卓（電卓メモつき）"),
+        Tool("number", "①②", "連番（①②③・1. 2. 3. など）"),
         Tool("apps", "▦", "アプリの呼び出し"),
         Tool("undo", "↶", "元に戻す"),
         Tool("settings", "⚙", "設定"),
@@ -38,9 +39,9 @@ object ToolbarTools {
         "alnum" -> R.drawable.ic_ms_match_case to "英数"
         "symbol" -> R.drawable.ic_ms_alternate_email to "記号"
         "phrase" -> R.drawable.ic_ms_description to "定型"
-        "clipboard" -> R.drawable.ic_ms_content_paste to "履歴"
+        "clipboard" -> R.drawable.ic_ms_content_paste to "クリップ"
         "copy" -> R.drawable.ic_ms_content_copy to "コピー"
-        "paste" -> R.drawable.ic_ms_content_paste to "貼付"
+        "paste" -> R.drawable.ic_ms_content_paste_go to "貼付"
         "scratch" -> R.drawable.ic_ms_edit_note to "下書き"
         "memo" -> R.drawable.ic_ms_sticky_note_2 to "メモ"
         "edit" -> R.drawable.ic_ms_edit to "編集"
@@ -54,6 +55,7 @@ object ToolbarTools {
         "date" -> R.drawable.ic_ms_calendar_month to "日付"
         "time" -> R.drawable.ic_ms_schedule to "時刻"
         "calc" -> R.drawable.ic_ms_calculate to "電卓"
+        "number" -> R.drawable.ic_ms_format_list_numbered to "連番"
         "apps" -> R.drawable.ic_ms_apps to "アプリ"
         "undo" -> R.drawable.ic_ms_undo to "戻す"
         "settings" -> R.drawable.ic_ms_settings to "設定"
@@ -61,7 +63,7 @@ object ToolbarTools {
     }
 
     /** v2（コンパクト版）の初期値：1段だけ。 */
-    const val V2_DEFAULT = "alnum emoji phrase clipboard copy paste date edit calc settings|"
+    const val V2_DEFAULT = "alnum emoji phrase clipboard number copy paste date edit calc settings|"
 
     /** 1段目と2段目。よく使うものを1段目に、たまに使うもの（日付・時刻など）は2段目の右に。 */
     const val DEFAULT = "clipboard copy paste scratch memo edit undo settings|linestart lineend copyall clearall calc apps date time"

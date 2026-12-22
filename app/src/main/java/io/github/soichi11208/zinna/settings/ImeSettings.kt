@@ -317,14 +317,71 @@ class ImeSettings(context: Context) {
             prefs.edit().putBoolean("v2_merge_emoji_done", true).apply()
             bumpRevision()
         }
+        if (!prefs.getBoolean("v2_look2_done", false)) {
+            // クリップボードと連番のボタンが並びに無ければ、定型文（無ければ先頭）のとなりに足す
+            val rows = toolbarRows.map { it.toMutableList() }
+            val missing = listOf("clipboard", "number").filter { id -> rows.none { id in it } }
+            val row = rows.firstOrNull { "phrase" in it } ?: rows[0]
+            row.addAll(if ("phrase" in row) row.indexOf("phrase") + 1 else 0, missing)
+            toolbarRows = rows
+            prefs.edit()
+                .putString(KEY_COLOR_PRESET, "starry")
+                .putString(KEY_KEY_SHAPE, "glass")
+                .putBoolean("v2_look2_done", true)
+                .apply()
+            bumpRevision()
+        }
         if (prefs.getBoolean("v2_design_done", false)) return
         floatState = floatState.copy(autoHide = false)
         prefs.edit()
-            .putString(KEY_KEY_SHAPE, "card")
+            .putString(KEY_KEY_SHAPE, "glass")
             .putBoolean("v2_design_done", true)
             .apply()
         bumpRevision()
     }
+
+    /** キーの濃さ（0 で透明、1 で不透明）。キーの形ごとに覚える。 */
+    fun keyAlpha(shape: String): Float = prefs.getFloat("key_alpha_$shape", when (shape) {
+        "glass" -> 0.16f
+        "card" -> 0.92f
+        else -> 0.85f
+    })
+
+    fun setKeyAlpha(shape: String, value: Float) {
+        prefs.edit().putFloat("key_alpha_$shape", value.coerceIn(0f, 1f)).apply()
+        bumpRevision()
+    }
+
+    /** 背景写真の明るさ（1 で元のまま）。 */
+    var backgroundBrightness: Float
+        get() = prefs.getFloat("background_brightness", 1f)
+        set(value) {
+            prefs.edit().putFloat("background_brightness", value.coerceIn(0.2f, 1.5f)).apply()
+            bumpRevision()
+        }
+
+    /** 連番の形（[io.github.soichi11208.zinna.keyboard.Numbering] の型）。 */
+    var numberFormat: String
+        get() = prefs.getString("number_format", null) ?: io.github.soichi11208.zinna.keyboard.Numbering.BUILT_IN[0]
+        set(value) = prefs.edit().putString("number_format", value).apply()
+
+    var numberNext: Int
+        get() = prefs.getInt("number_next", 1)
+        set(value) = prefs.edit().putInt("number_next", value.coerceIn(1, 200)).apply()
+
+    /** 番号で始まる行で改行したとき、次の番号を付けるか。 */
+    var numberAuto: Boolean
+        get() = prefs.getBoolean("number_auto", true)
+        set(value) = prefs.edit().putBoolean("number_auto", value).apply()
+
+    /** 自分で足した連番の形の見本（1行に1つ。「第1話」など）。 */
+    var numberSamples: String
+        get() = prefs.getString("number_samples", null) ?: ""
+        set(value) = prefs.edit().putString("number_samples", value).apply()
+
+    val numberCustom: List<String>
+        get() = numberSamples.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+            .map { io.github.soichi11208.zinna.keyboard.Numbering.fromSample(it) }.distinct()
 
     /** 英数パネルが動ける透明な場所の高さ（dp）。 */
     var floatAreaDp: Float

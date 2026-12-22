@@ -39,9 +39,12 @@ class KeyboardPanelView(context: Context) : LinearLayout(context) {
      * @param opacity 0f–1f. A photo at full strength swallows the key labels, so this is how the
      *   user trades legibility against the image.
      */
-    fun setBackgroundImage(file: File?, opacity: Float) {
+    fun setBackgroundImage(file: File?, opacity: Float, brightness: Float = 1f) {
         bitmap?.recycle()
         bitmap = file?.let { decodeScaled(it) }
+        bitmapPaint.colorFilter = if (brightness == 1f) null else android.graphics.ColorMatrixColorFilter(
+            android.graphics.ColorMatrix().apply { setScale(brightness, brightness, brightness, 1f) },
+        )
         bitmapPaint.alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
         invalidate()
     }

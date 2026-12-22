@@ -15,6 +15,9 @@ data class ColorPreset(
     val modifier: String,
     val text: String,
     val accent: String,
+    /** 背景の右下の色（グラデーション）。 */
+    val backgroundEnd: String? = null,
+    val outline: String? = null,
 ) {
     fun applyTo(theme: KeyboardTheme): KeyboardTheme {
         val bg = Color.parseColor(background)
@@ -30,13 +33,19 @@ data class ColorPreset(
             flickGuideSelectedLabelColor = Color.WHITE,
             candidateBackgroundColor = bg,
             candidateTextColor = label,
-        )
+            backgroundEndColor = backgroundEnd?.let { Color.parseColor(it) } ?: 0,
+            outlineColor = outline?.let { Color.parseColor(it) } ?: 0,
+        ).let { it.copy(flickGuideLabelColor = it.onAccent, flickGuideSelectedLabelColor = it.onAccent) }
     }
 
     companion object {
         const val AUTO = "auto"
 
         val all = listOf(
+            ColorPreset("starry", "星空のお城", "#101B4A", "#24306B", "#5A5FA8", "#1C2658", "#FBEFD9", "#7F71C4", "#3A2B66", "#E9D3A8"),
+            ColorPreset("midnight", "ミッドナイト", "#101A38", "#24385C", "#47609A", "#1B2A4A", "#FFFFFF", "#638FE8", "#2D3C73", "#9FB2E0"),
+            ColorPreset("butter", "バター", "#FFF9EB", "#FFFFFF", "#F0DA98", "#F5E8BE", "#403B32", "#EBC65D", "#F5E8BE", "#D9BE78"),
+            ColorPreset("british", "英国風", "#1F3329", "#35493D", "#5B705F", "#2A3D32", "#F4E9D2", "#B08A4E", "#33291E", "#C9AE7A"),
             ColorPreset("milktea", "ミルクティー", "#F3E9DF", "#FFFFFF", "#E3D2C1", "#E9DCCF", "#5A4636", "#B08463"),
             ColorPreset("sakura", "さくら", "#FBEFF1", "#FFFFFF", "#F2C9D2", "#F6DDE2", "#6B3B47", "#D9839A"),
             ColorPreset("mint", "ミント", "#E8F4EF", "#FFFFFF", "#C6E3D6", "#D7ECE3", "#2F4F44", "#5FAF92"),

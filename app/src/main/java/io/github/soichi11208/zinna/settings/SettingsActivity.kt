@@ -100,6 +100,8 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
 
         CrashCard()
         ChangesCard()
+        LookCard()
+        NumberCard()
 
         InfoCard(title = "変換エンジン", body = engineStatus)
         ZenzaiCard()
@@ -118,8 +120,6 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         AppearanceCard()
 
         ToolbarCard()
-
-        LookCard()
 
         CandidateCard()
 
@@ -602,13 +602,12 @@ private fun CrashCard() {
 
 /** 今回の版で変わったところ。1つずつチェックしながら試せるようにする。 */
 private val CHANGES = listOf(
-    "電卓：キーがつぶれないように。右の列に「答えを入れる」「式＝答え」「税込10%・8%」",
-    "絵文字と記号のボタンを1つに（ツールの「絵・記号」）。分類ボタンは横にすべらせられる",
-    "英数パネル：見出しの設定ボタンは ⚙（つまみの形）に。右下の三角のつまみを引っぱると、左右で幅・上下でキーの高さが自由に変わる。⚙の「大きさ戻す」で元どおり",
-    "定型文：タブで分けて、略称（太字）と本文のカード。📌で「★よく使う」タブに入る。設定で「# 仕事」のような見出しの行を入れるとタブになる",
-    "クリップボード：いちばん上に「最新の内容を貼り付け」。固定済み・最近のコピー（○分前つき）の一覧。📌か長押しで固定",
-    "英数パネルが動ける高さを、設定「キーボード」のスライダーで変えられる（200〜600dp）",
-    "日付・時刻：大きな日付の＜＞、昨日〜明後日、いろいろな書き方と今の時刻をタップで入力",
+    "ツールの段に「クリップ」（クリップボード）と「連番」を追加。段は横にすべらせると続き（電卓・設定など）が出る",
+    "絵・記号の一覧：横にはらうと、となりの分類へ移る。定型文も横にはらうとタブが変わる",
+    "連番：形を選んで「①を入れる」。改行すると次の番号が自動で付き、番号だけの行で改行すると終わる",
+    "連番：文章を選んでから「選んだ行に番号を付ける」で、まとめて番号が付く",
+    "新しい色：星空のお城・ミッドナイト・バター・英国風。キーの形に「ガラス」（半透明＋細い枠）",
+    "下の「着せ替え」で、見本を見ながら色・キーの形・キーの濃さ・写真の濃さと明るさを変えられる",
 )
 
 @Composable
@@ -747,6 +746,118 @@ private fun ToolbarCard() {
     }
 }
 
+/** 背景画像の選択と、濃さ・明るさ。 */
+@Composable
+private fun BackgroundImageSection(onChange: () -> Unit) {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var opacity by remember { mutableStateOf(settings.backgroundOpacity) }
+    var hasImage by remember { mutableStateOf(settings.backgroundImage != null) }
+
+    val pickImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        // Read it out now rather than holding the URI: the IME runs in a process that never got
+        // this grant, and the picked file can be deleted or its volume unmounted later.
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrNull()
+        if (bytes != null) {
+            settings.setBackgroundImage(bytes)
+            hasImage = true
+            onChange()
+        }
+    }
+    var brightness by remember { mutableStateOf(settings.backgroundBrightness) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("キーボードの背景画像", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { pickImage.launch(arrayOf("image/*")) },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (hasImage) "変更" else "選択") }
+                OutlinedButton(
+                    onClick = {
+                        settings.clearBackgroundImage()
+                        onChange()
+                        hasImage = false
+                    },
+                    enabled = hasImage,
+                    modifier = Modifier.weight(1f),
+                ) { Text("解除") }
+            }
+
+            if (hasImage) {
+                Text(
+                    "画像の濃さ  ${(opacity * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Slider(
+                    value = opacity,
+                    onValueChange = { opacity = it },
+                    onValueChangeFinished = { settings.backgroundOpacity = opacity; onChange() },
+                    valueRange = 0f..1f,
+                )
+                Text("写真の明るさ  ${(brightness * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                Slider(
+                    value = brightness,
+                    onValueChange = { brightness = it },
+                    onValueChangeFinished = { settings.backgroundBrightness = brightness; onChange() },
+                    valueRange = 0.2f..1.5f,
+                )
+            }
+    }
+}
+
+/** 今の設定で作った、本物と同じ見た目のキーボード。 */
+@Composable
+private fun KeyboardPreview(version: Int) {
+    androidx.compose.runtime.key(version) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            modifier = Modifier.fillMaxWidth(),
+            factory = { ctx ->
+                val settings = ImeSettings(ctx)
+                val repository = LayoutRepository(ctx)
+                val look = io.github.soichi11208.zinna.theme.ThemeResolver.resolve(ctx, repository, settings)
+                io.github.soichi11208.zinna.keyboard.KeyboardPanelView(ctx).apply {
+                    background = io.github.soichi11208.zinna.theme.ThemeResolver.background(look)
+                    setBackgroundImage(settings.backgroundImage, settings.backgroundOpacity, settings.backgroundBrightness)
+                    addView(io.github.soichi11208.zinna.keyboard.FlickKeyboardView(ctx).apply {
+                        theme = look
+                        layout = repository.loadLayout(LayoutRepository.DEFAULT_LAYOUT_ID)
+                    }, android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ))
+                }
+            },
+        )
+    }
+}
+
+/** 自分で足す連番の形。 */
+@Composable
+private fun NumberCard() {
+    val context = LocalContext.current
+    val settings = remember { ImeSettings(context) }
+    var samples by remember { mutableStateOf(settings.numberSamples) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("連番の形を足す", style = MaterialTheme.typography.titleMedium)
+            Text("1番目の書き方を、1行に1つ書きます（例：第1話、STEP1、①：）。連番パネルに並びます",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(
+                value = samples,
+                onValueChange = { samples = it; settings.numberSamples = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = false,
+            )
+        }
+    }
+}
+
 /** 色のテーマとキーの形。 */
 @Composable
 private fun LookCard() {
@@ -754,10 +865,13 @@ private fun LookCard() {
     val settings = remember { ImeSettings(context) }
     var preset by remember { mutableStateOf(settings.colorPreset) }
     var shape by remember { mutableStateOf(settings.keyShape) }
+    var version by remember { mutableStateOf(0) }
+    var alpha by remember { mutableStateOf(settings.keyAlpha(settings.keyShape)) }
     var custom by remember { mutableStateOf(settings.customColors) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("色とキーの形", style = MaterialTheme.typography.titleMedium)
+            Text("着せ替え", style = MaterialTheme.typography.titleMedium)
+            KeyboardPreview(version)
             Text("色のテーマ", style = MaterialTheme.typography.bodyLarge)
             ChoiceRows(
                 listOf(io.github.soichi11208.zinna.theme.ColorPreset.AUTO to "おまかせ") +
@@ -767,26 +881,41 @@ private fun LookCard() {
             ) {
                 preset = it
                 settings.colorPreset = it
+                version++
             }
-            Text("「おまかせ」はスマホの壁紙に合わせた色です。背景画像は下の「外観」で選べます",
+            Text("「おまかせ」はスマホの壁紙に合わせた色です",
                 style = MaterialTheme.typography.bodySmall)
             if (preset == io.github.soichi11208.zinna.theme.ColorPreset.CUSTOM) {
                 listOf("背景", "キー", "文字", "アクセント（選んだタブなど）").forEachIndexed { i, name ->
                     ColorPickRow(name, custom[i]) { picked ->
                         custom = custom.toMutableList().also { it[i] = picked }
                         settings.customColors = custom
+                        version++
                     }
                 }
             }
             HorizontalDivider()
             Text("キーの形", style = MaterialTheme.typography.bodyLarge)
             ChoiceRows(
-                listOf("card" to "カード", "flat" to "文字だけ", "outline" to "枠線", "filled" to "ボタン"),
-                shape, perRow = 4,
+                listOf("glass" to "ガラス", "card" to "カード", "filled" to "ボタン", "outline" to "枠線", "flat" to "文字だけ"),
+                shape, perRow = 3,
             ) {
                 shape = it
                 settings.keyShape = it
+                alpha = settings.keyAlpha(it)
+                version++
             }
+            if (shape == "glass" || shape == "card" || shape == "filled") {
+                Text("キーの濃さ  ${(alpha * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                Slider(
+                    value = alpha,
+                    onValueChange = { alpha = it },
+                    onValueChangeFinished = { settings.setKeyAlpha(shape, alpha); version++ },
+                    valueRange = 0f..1f,
+                )
+            }
+            HorizontalDivider()
+            BackgroundImageSection { version++ }
         }
     }
 }
@@ -1013,23 +1142,6 @@ private fun AppearanceCard() {
     val settings = remember { ImeSettings(context) }
 
     var pureBlack by remember { mutableStateOf(settings.pureBlack) }
-    var opacity by remember { mutableStateOf(settings.backgroundOpacity) }
-    var hasImage by remember { mutableStateOf(settings.backgroundImage != null) }
-
-    val pickImage = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        // Read it out now rather than holding the URI: the IME runs in a process that never got
-        // this grant, and the picked file can be deleted or its volume unmounted later.
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull()
-        if (bytes != null) {
-            settings.setBackgroundImage(bytes)
-            hasImage = true
-        }
-    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1052,37 +1164,6 @@ private fun AppearanceCard() {
                         pureBlack = it
                         settings.pureBlack = it
                     },
-                )
-            }
-
-            HorizontalDivider()
-
-            Text("キーボードの背景画像", style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { pickImage.launch(arrayOf("image/*")) },
-                    modifier = Modifier.weight(1f),
-                ) { Text(if (hasImage) "変更" else "選択") }
-                OutlinedButton(
-                    onClick = {
-                        settings.clearBackgroundImage()
-                        hasImage = false
-                    },
-                    enabled = hasImage,
-                    modifier = Modifier.weight(1f),
-                ) { Text("解除") }
-            }
-
-            if (hasImage) {
-                Text(
-                    "画像の濃さ  ${(opacity * 100).toInt()}%",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Slider(
-                    value = opacity,
-                    onValueChange = { opacity = it },
-                    onValueChangeFinished = { settings.backgroundOpacity = opacity },
-                    valueRange = 0f..1f,
                 )
             }
         }

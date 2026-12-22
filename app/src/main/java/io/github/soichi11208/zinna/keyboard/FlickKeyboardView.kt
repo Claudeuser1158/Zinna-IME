@@ -133,7 +133,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         keyPaint.color = theme.keyColor
         keyPressedPaint.color = theme.keyPressedColor
         modifierPaint.color = theme.modifierKeyColor
-        outlinePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.labelColor, 0x66)
+        outlinePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            if (theme.outlineColor != 0) theme.outlineColor else theme.labelColor, if (theme.outlineColor != 0) 0x99 else 0x66)
         outlinePaint.strokeWidth = 1.2f * resources.displayMetrics.density
         labelPaint.color = theme.labelColor
         guideBackgroundPaint.color = theme.flickGuideColor
@@ -277,7 +278,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val r = radius * 1.4f
         // やわらかい影（押している間は沈んだように見せるため消す）
-        if (!pressed && spec.style == KeyStyle.CHARACTER || isEnter && !pressed) {
+        // 透けるキーでは影が濁って見えるので描かない
+        if (!pressed && !theme.keyOutline && (spec.style == KeyStyle.CHARACTER || isEnter)) {
             shadowPaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(Color.BLACK, 0x1C)
             shadowRect.set(placed.bounds)
             shadowRect.offset(0f, 1.5f * d)
@@ -285,8 +287,14 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         cardPaint.color = fill
         canvas.drawRoundRect(placed.bounds, r, r, cardPaint)
+        if (theme.keyOutline) {
+            val inset = outlinePaint.strokeWidth / 2f
+            outlineRect.set(placed.bounds)
+            outlineRect.inset(inset, inset)
+            canvas.drawRoundRect(outlineRect, r, r, outlinePaint)
+        }
 
-        val labelColor = if (isEnter) Color.WHITE else theme.labelColor
+        val labelColor = if (isEnter) theme.onAccent else theme.labelColor
         cardLabelPaint.color = labelColor
         val b = placed.bounds
         val iconRes = cardIconFor(spec)

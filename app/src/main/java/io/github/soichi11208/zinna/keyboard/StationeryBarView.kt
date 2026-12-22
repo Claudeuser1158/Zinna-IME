@@ -271,7 +271,7 @@ class StationeryBarView(
     ) =
         TextView(context).apply {
             this.text = text
-            setTextColor(if (fill == accentFill) Color.WHITE else theme.labelColor)
+            setTextColor(if (fill == accentFill) theme.onAccent else theme.labelColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp * textScale)
             if (bold) typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER

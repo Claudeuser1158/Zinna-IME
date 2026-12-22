@@ -53,6 +53,8 @@ class ToolPanelView(
     private val pinnedPhrases: () -> List<String> = { emptyList() },
     /** クリップボードの各文をコピーした時刻。 */
     private val clipTime: (String) -> Long? = { null },
+    /** 連番の形・次の番号・自動連番。 */
+    private val numbers: io.github.soichi11208.zinna.settings.ImeSettings? = null,
 ) : LinearLayout(context) {
 
     interface Listener {
@@ -76,12 +78,13 @@ class ToolPanelView(
         fun onMemoDelete(index: Int) {}
         fun onCalcSave(entry: String) {}
         fun onCalcClear() {}
+        fun onNumberSelection() {}
         fun onPhrasePin(line: String, pin: Boolean) {}
     }
 
     enum class EditCommand { LEFT, RIGHT, UP, DOWN, LINE_START, LINE_END, SELECT_ALL, COPY, CUT, PASTE, BACKSPACE }
 
-    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME, CALC }
+    enum class Mode { SYMBOLS, NUMBERS, PHRASES, EDIT, CLIPBOARD, APPS, EMOJI, DATE, MEMO, TIME, CALC, NUMBERING }
 
     var mode: Mode = Mode.SYMBOLS
         set(value) {
@@ -143,6 +146,7 @@ class ToolPanelView(
                 Mode.MEMO -> buildMemo()
                 Mode.TIME -> buildTime()
                 Mode.CALC -> buildCalc()
+                Mode.NUMBERING -> buildNumbering()
             },
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
@@ -160,6 +164,7 @@ class ToolPanelView(
             Mode.EMOJI -> "絵文字・記号"
             Mode.MEMO -> "タスクメモ"
             Mode.CALC -> "電卓"
+            Mode.NUMBERING -> "連番入力"
             Mode.TIME -> if (pickedHour < 0) "時刻：何時？" else "時刻：${pickedHour}時 何分？"
             Mode.DATE -> null
             else -> null
@@ -289,13 +294,14 @@ class ToolPanelView(
         }
         val tab = phraseTab?.takeIf { it in tabs } ?: tabs.first()
         phraseTab = tab
+        var current: View? = null
         val tabRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         tabs.forEach { name ->
             val on = name == tab
             tabRow.addView(key(name, if (on) accentFill else keyFill, sizeSp = 13f, bold = on) {
                 phraseTab = name
                 rebuild()
-            }.apply { setPadding(dp(14f), 0, dp(14f), 0) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
+            }.apply { setPadding(dp(14f), 0, dp(14f), 0); if (on) current = this }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
                 setMargins(gap, gap, gap, gap)
             })
         }
@@ -351,7 +357,13 @@ class ToolPanelView(
             }, LayoutParams(dp(44f), dp(44f)))
             list.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(gap, gap, gap, gap) })
         }
-        column.addView(ScrollView(context).apply {
+        column.post { revealChip(current) }
+        lateinit var scroll: SwipeScrollView
+        scroll = SwipeScrollView(context) { d ->
+            val next = tabs.getOrNull(tabs.indexOf(tab) + d)
+            if (next == null) scroll.settle() else scroll.slide(d) { phraseTab = next; rebuild() }
+        }
+        column.addView(scroll.apply {
             isVerticalScrollBarEnabled = false
             addView(list)
         }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -456,11 +468,11 @@ class ToolPanelView(
                 }
                 addView(android.widget.ImageView(context).apply {
                     setImageResource(io.github.soichi11208.zinna.R.drawable.ic_ms_content_paste_go)
-                    imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                    imageTintList = android.content.res.ColorStateList.valueOf(theme.onAccent)
                 }, LayoutParams(dp(22f), dp(22f)))
                 addView(TextView(context).apply {
                     text = "最新の内容を貼り付け"
-                    setTextColor(Color.WHITE)
+                    setTextColor(theme.onAccent)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(10f), 0, 0, 0)
@@ -593,7 +605,8 @@ class ToolPanelView(
         val column = LinearLayout(context).apply { orientation = VERTICAL }
         val chips = ArrayList<TextView>()
         val headers = ArrayList<View>()
-        val scroll = ScrollView(context)
+        var swipeTo: (Int) -> Unit = {}
+        val scroll = SwipeScrollView(context) { swipeTo(it) }
 
         fun highlight(index: Int) {
             if (index == emojiCategory && chips.getOrNull(index)?.tag == true) return
@@ -602,8 +615,9 @@ class ToolPanelView(
                 val on = i == index
                 chip.tag = on
                 chip.background = keyBackground(if (on) accentFill else keyFill)
-                chip.setTextColor(if (on) Color.WHITE else theme.labelColor)
+                chip.setTextColor(if (on) theme.onAccent else theme.labelColor)
             }
+            revealChip(chips.getOrNull(index))
         }
 
         // 分類ボタン：1段目は お気に入り＋絵文字、2段目は 記号。どちらも横にすべらせられる
@@ -674,14 +688,35 @@ class ToolPanelView(
             val current = headers.indexOfLast { it.top <= y + dp(4f) }.coerceAtLeast(0)
             highlight(current)
         }
+        // 横にはらうと、となりの分類へ
+        swipeTo = { d ->
+            val next = emojiCategory + d
+            if (next !in sets.indices) scroll.settle()
+            else scroll.slide(d) {
+                scroll.scrollTo(0, headers[next].top)
+                highlight(next)
+            }
+        }
         val restore = emojiScrollY
         scroll.post {
+            // 最後の分類も見出しを一番上まで持ってこられるよう、下に余白を足す
+            val rest = scroll.height - (grid.height - headers.last().top)
+            if (rest > 0) grid.setPadding(0, 0, 0, rest)
+            revealChip(chips.getOrNull(emojiCategory))
+        }
+        scroll.postDelayed({
             if (restore > 0) scroll.scrollTo(0, restore)
             else headers.getOrNull(emojiCategory)?.let { scroll.scrollTo(0, it.top) }
-        }
+        }, 40)
         highlight(emojiCategory)
         column.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         return column
+    }
+
+    /** 選んだ分類やタブのボタンが見えるところまで、ボタンの列をすべらせる。 */
+    private fun revealChip(chip: View?) {
+        val strip = chip?.parent?.parent as? android.widget.HorizontalScrollView ?: return
+        strip.smoothScrollTo((chip.left - (strip.width - chip.width) / 2).coerceAtLeast(0), 0)
     }
 
     // ---- 日付 ----------------------------------------------------------------------------------
@@ -868,6 +903,49 @@ class ToolPanelView(
             3 -> "$m/$d"
             else -> "${y}年${m}月${d}日($w)"
         }
+    }
+
+    // ---- 連番 ----------------------------------------------------------------------------------
+
+    private fun buildNumbering(): View {
+        val s = numbers ?: return View(context)
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        val h = dp(42f)
+        fun line(vararg items: Pair<View, Float>) = column.addView(row(items.toList()), LayoutParams(LayoutParams.MATCH_PARENT, h))
+        fun tight(v: TextView) = v.apply { setPadding(0, 0, 0, 0) }
+
+        // 形を選ぶ（選びなおしたら1から）
+        (Numbering.BUILT_IN + s.numberCustom).chunked(4).forEach { chunk ->
+            val cells: List<Pair<View, Float>> = chunk.map { f ->
+                val sample = if (f == "{①} ") "①②③" else (1..2).joinToString(" ") { Numbering.marker(f, it).trim() }
+                tight(key(sample, if (f == s.numberFormat) accentFill else keyFill, sizeSp = 14f) {
+                    s.numberFormat = f
+                    s.numberNext = 1
+                    rebuild()
+                }) to 1f
+            }
+            line(*(cells + List(4 - chunk.size) { View(context) to 1f }).toTypedArray())
+        }
+        val n = s.numberNext
+        val marker = Numbering.marker(s.numberFormat, n)
+        line(
+            tight(key("－", modifierFill, sizeSp = 18f) { s.numberNext = (n - 1).coerceAtLeast(1); rebuild() }) to 0.7f,
+            key("「${marker.trim()}」を入れる", accentFill, sizeSp = 16f, bold = true) {
+                s.numberNext = n + 1
+                listener.onToolText(marker, 0, close = true)
+            } to 2.6f,
+            tight(key("＋", modifierFill, sizeSp = 18f) { s.numberNext = (n + 1).coerceAtMost(200); rebuild() }) to 0.7f,
+        )
+        line(
+            tight(key("1に戻す", modifierFill, sizeSp = 13f) { s.numberNext = 1; rebuild() }) to 1f,
+            tight(key("選んだ行に番号を付ける", modifierFill, sizeSp = 13f) { listener.onNumberSelection() }) to 2f,
+        )
+        line(tight(key(if (s.numberAuto) "✓ 自動連番：オン" else "自動連番：オフ", if (s.numberAuto) accentFill else keyFill, sizeSp = 14f) {
+            s.numberAuto = !s.numberAuto
+            rebuild()
+        }) to 1f)
+        column.addView(hint("オンのとき、番号の行で改行すると次の番号が付きます。番号だけの行でもう一度改行すると終わります"))
+        return ScrollView(context).apply { addView(column) }
     }
 
     // ---- 電卓 ----------------------------------------------------------------------------------
@@ -1139,7 +1217,7 @@ class ToolPanelView(
         onClick: () -> Unit,
     ) = TextView(context).apply {
         this.text = text
-        setTextColor(if (fill == accentFill) Color.WHITE else theme.labelColor)
+        setTextColor(if (fill == accentFill) theme.onAccent else theme.labelColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         if (bold) typeface = Typeface.DEFAULT_BOLD
         this.gravity = gravity

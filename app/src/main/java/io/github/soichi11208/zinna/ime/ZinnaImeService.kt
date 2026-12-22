@@ -194,8 +194,8 @@ class ZinnaImeService : InputMethodService() {
             // navigation bar and the bottom key row ends up beneath the gesture pill. Padding the
             // panel lifts the keys clear while its own background keeps covering the strip behind
             // the bar, so the keyboard still reaches the bottom of the screen.
-            setBackgroundColor(this@ZinnaImeService.theme.backgroundColor)
-            setBackgroundImage(settings.backgroundImage, settings.backgroundOpacity)
+            background = io.github.soichi11208.zinna.theme.ThemeResolver.background(this@ZinnaImeService.theme)
+            setBackgroundImage(settings.backgroundImage, settings.backgroundOpacity, settings.backgroundBrightness)
             // Start from what we already know, so a rebuild triggered by a settings change is
             // padded before it draws rather than after the next dispatch — which, since the
             // window's insets did not change, may never arrive.
@@ -240,7 +240,7 @@ class ZinnaImeService : InputMethodService() {
         }
         val stripRows = if (settings.twoLineCandidates) 1.55f else 1f
         val stripHeight = (theme.keyHeightDp * 0.8f * stripRows * settings.stripScale * resources.displayMetrics.density).toInt()
-            .let { if (settings.keyShape == "card") it.coerceAtLeast((50 * resources.displayMetrics.density).toInt()) else it }
+            .let { if (theme.cardKeys) it.coerceAtLeast((50 * resources.displayMetrics.density).toInt()) else it }
         collapsedStripHeight = stripHeight
 
         val keyboard = FlickKeyboardView(this).apply {
@@ -323,6 +323,7 @@ class ZinnaImeService : InputMethodService() {
             phraseGroups = settings.phraseGroups,
             pinnedPhrases = { settings.pinnedPhrases },
             clipTime = { clipboard.timeOf(it) },
+            numbers = settings,
         ).apply { visibility = View.GONE }
         root.addView(
             panel,
@@ -549,29 +550,8 @@ class ZinnaImeService : InputMethodService() {
      * A user override wins because they asked for it explicitly; otherwise we follow the system
      * palette, which also means the keyboard tracks light/dark without a setting.
      */
-    private fun resolveTheme(): KeyboardTheme {
-        val base = repository.loadTheme(MaterialYouTheme.ID)
-            ?: MaterialYouTheme.create(this, forceDark = settings.pureBlack)
-        val preset = if (settings.colorPreset == io.github.soichi11208.zinna.theme.ColorPreset.CUSTOM) {
-            io.github.soichi11208.zinna.theme.ColorPreset.custom(settings.customColors)
-        } else {
-            io.github.soichi11208.zinna.theme.ColorPreset.find(settings.colorPreset)
-        }
-        val colored = preset?.applyTo(base) ?: base
-        val shape = settings.keyShape
-        val sized = colored.copy(
-            keyHeightDp = base.keyHeightDp * settings.keyHeightScale,
-            hapticFeedback = settings.keyHaptics,
-            flatKeys = shape != "filled",
-            keyOutline = shape == "outline",
-            cardKeys = shape == "card",
-            keyGapDp = if (shape == "card") 3f else base.keyGapDp,
-            // 背景画像が透けるよう、ボタン型のキーは少しだけ透かす
-            keyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.keyColor, if (shape == "card") 0xEB else 0xD9),
-            modifierKeyColor = androidx.core.graphics.ColorUtils.setAlphaComponent(colored.modifierKeyColor, if (shape == "card") 0xA6 else 0xD9),
-        )
-        return if (settings.pureBlack) sized.asPureBlack() else sized
-    }
+    private fun resolveTheme(): KeyboardTheme =
+        io.github.soichi11208.zinna.theme.ThemeResolver.resolve(this, repository, settings)
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -855,6 +835,24 @@ class ZinnaImeService : InputMethodService() {
      * composition is by definition gone, so inspecting the resulting state would make every Enter
      * also fire the editor action and send the message you were only trying to finalise.
      */
+    /** 改行する。自動連番がオンで、今の行が番号で始まっていれば、次の行に次の番号を付ける。 */
+    private fun commitNewline(ic: android.view.inputmethod.InputConnection) {
+        val format = settings.numberFormat
+        val line = if (!settings.numberAuto) null
+        else ic.getTextBeforeCursor(500, 0)?.toString()?.substringAfterLast('\n')
+        when (val next = line?.let { io.github.soichi11208.zinna.keyboard.Numbering.onNewline(format, it) }) {
+            null -> ic.commitText("\n", 1)
+            io.github.soichi11208.zinna.keyboard.Numbering.Next.Finish -> {
+                ic.deleteSurroundingText(line?.length ?: 0, 0)
+                settings.numberNext = 1
+            }
+            is io.github.soichi11208.zinna.keyboard.Numbering.Next.Continue -> {
+                ic.commitText("\n" + io.github.soichi11208.zinna.keyboard.Numbering.marker(format, next.number), 1)
+                settings.numberNext = next.number + 1
+            }
+        }
+    }
+
     private fun handleEnter() {
         val ic = currentInputConnection ?: return
         if (isComposing) {
@@ -866,7 +864,7 @@ class ZinnaImeService : InputMethodService() {
             return
         }
         if (scratchActive) {
-            ic.commitText("\n", 1)
+            commitNewline(ic)
             return
         }
         val info = currentInputEditorInfo
@@ -883,7 +881,7 @@ class ZinnaImeService : InputMethodService() {
             EnterRouting.Target.ACTION ->
                 ic.performEditorAction(imeOptions and EditorInfo.IME_MASK_ACTION)
 
-            EnterRouting.Target.NEWLINE -> ic.commitText("\n", 1)
+            EnterRouting.Target.NEWLINE -> commitNewline(ic)
 
             EnterRouting.Target.KEY_EVENT -> {
                 val now = android.os.SystemClock.uptimeMillis()
@@ -1200,7 +1198,8 @@ class ZinnaImeService : InputMethodService() {
         var height = keyboard.height.takeIf { it > 0 } ?: keyboard.measuredHeight
         // クリップボード・メモ・絵文字は、上のサブキーボードと候補の段の場所まで使って広く出す
         val full = mode == ToolPanelView.Mode.CLIPBOARD || mode == ToolPanelView.Mode.MEMO ||
-            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC || mode == ToolPanelView.Mode.DATE || mode == ToolPanelView.Mode.PHRASES
+            mode == ToolPanelView.Mode.EMOJI || mode == ToolPanelView.Mode.CALC || mode == ToolPanelView.Mode.DATE || mode == ToolPanelView.Mode.PHRASES ||
+            mode == ToolPanelView.Mode.NUMBERING
         if (full) {
             stationeryBar?.takeIf { it.visibility == View.VISIBLE }?.let {
                 height += it.height
@@ -1252,6 +1251,7 @@ class ZinnaImeService : InputMethodService() {
             "phrase" -> openToolPanel(ToolPanelView.Mode.PHRASES)
             "alnum" -> toggleFloating()
             "calc" -> openToolPanel(ToolPanelView.Mode.CALC)
+            "number" -> openToolPanel(ToolPanelView.Mode.NUMBERING)
             "undo" -> render(session.undo())
             "settings" -> openSettings()
         }
@@ -1265,7 +1265,7 @@ class ZinnaImeService : InputMethodService() {
         val density = resources.displayMetrics.density
         val color = theme.labelColor
         val rows = settings.toolbarRows.filter { it.isNotEmpty() }
-        val card = settings.keyShape == "card"
+        val card = theme.cardKeys
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = (2 * density).toInt()
@@ -1276,13 +1276,16 @@ class ZinnaImeService : InputMethodService() {
                 setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x40))
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)))
         }
-        val tileFill = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.keyColor, 0xB3)
+        val tileFill = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.keyColor, android.graphics.Color.alpha(theme.keyColor) * 7 / 10)
         val tileFillFirst = androidx.core.graphics.ColorUtils.setAlphaComponent(theme.flickGuideColor, 0x47)
         for (ids in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
+            // 多いときは押しやすい幅のまま横に並べ、すべらせて続きを見る（端が半分見えるように 7.5 個分）
+            val tileWidth = if (ids.size > 8) (resources.displayMetrics.widthPixels / 7.5f).toInt() else 0
+            val tileWeight = if (tileWidth > 0) 0f else 1f
             for ((i, id) in ids.withIndex()) {
                 val tool = io.github.soichi11208.zinna.settings.ToolbarTools.find(id) ?: continue
                 val tile = io.github.soichi11208.zinna.settings.ToolbarTools.tile(id)
@@ -1297,7 +1300,7 @@ class ZinnaImeService : InputMethodService() {
                         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
                         gravity = android.view.Gravity.CENTER
                         setOnClickListener(click)
-                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+                    }, LinearLayout.LayoutParams(tileWidth, LinearLayout.LayoutParams.MATCH_PARENT, tileWeight))
                     continue
                 }
                 // アイコンの下に小さく名前。角の丸いタイルにのせる
@@ -1332,9 +1335,14 @@ class ZinnaImeService : InputMethodService() {
                     topMargin = (1 * density).toInt()
                 })
                 val m = (2 * density).toInt()
-                row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(m, m, m, m) })
+                row.addView(cell, LinearLayout.LayoutParams(tileWidth, LinearLayout.LayoutParams.MATCH_PARENT, tileWeight).apply { setMargins(m, m, m, m) })
             }
-            column.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            val holder: View = if (tileWidth > 0) android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+            } else row
+            column.addView(holder, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         return column
     }
@@ -1558,7 +1566,7 @@ class ZinnaImeService : InputMethodService() {
                 this.text = label
                 gravity = android.view.Gravity.CENTER
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(if (accent) android.graphics.Color.WHITE else color)
+                setTextColor(if (accent) theme.onAccent else color)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 8 * density
                     setColor(if (accent) theme.flickGuideColor else androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0x1F))
@@ -1704,6 +1712,18 @@ class ZinnaImeService : InputMethodService() {
 
         override fun onClipDelete(text: String, pinned: Boolean) {
             if (pinned) settings.pinnedClips = settings.pinnedClips - text else clipboard.remove(text)
+        }
+
+        override fun onNumberSelection() {
+            if (isComposing) render(session.submit())
+            val ic = currentInputConnection ?: return
+            val selected = ic.getSelectedText(0)?.toString()
+            if (selected.isNullOrBlank()) {
+                android.widget.Toast.makeText(this@ZinnaImeService, "先に、番号を付けたい行を選んでください", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            ic.commitText(io.github.soichi11208.zinna.keyboard.Numbering.numberLines(settings.numberFormat, selected), 1)
+            closeToolPanel()
         }
 
         override fun onPhrasePin(line: String, pin: Boolean) {
